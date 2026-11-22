@@ -25,7 +25,12 @@ class ChatService:
         documents = self.rag_service.retrieve(question)
 
         # Converte para texto os documentos encontrados  
-        context_texts = [point.payload["text"] for point in documents if point.payload]
+        context_texts = [
+            text
+            for point in documents
+            if point.payload
+            and (text := point.payload.get("content") or point.payload.get("text"))
+        ]
 
         print(f"documentos gerados: {context_texts}")
 

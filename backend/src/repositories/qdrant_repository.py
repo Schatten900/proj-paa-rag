@@ -49,12 +49,15 @@ class QdrantRepository:
 
     # Realiza o salvamento do embedding no banco
     def save(self, points : list[PointStruct]):
+        if not points:
+            return
+
+        self.create_collections(len(points[0].vector))
         self.client.upsert(
             collection_name = self.collection_name,
             points = points
         )
         print("Armazenado com sucesso! \n")
-        
 
     # Retorna o client do qdrant
     def get_qdrant_client(self):

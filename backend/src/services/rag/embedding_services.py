@@ -5,23 +5,41 @@ from ...config.settings import settings
 class EmbeddingService:
 
     def __init__(self):
-        pass
+        self.url = settings.OLLAMA_URL + "/api/embed"
+        self.model = settings.OLLAMA_EMBEDDING_MODEL
 
 
-    def embed_chunk(self,chunk : str) -> list[float]:
+    def embed_chunk(self, chunk: str) -> list[float]:
+        return self.embed_chunks([chunk])[0]
+
+
+    def embed_chunks(self, chunks: list[str]) -> list[list[float]]:
         # Chama o embedding do ollama para vetorizar o chunk recebido
 
+        if not chunks:
+            return []
+
         response = requests.post(
-            f"{settings.OLLAMA_URL}/api/embed",
+            self.url,
             json={
-                "model": settings.OLLAMA_EMBEDDING_MODEL,
-                "input": chunk
+                "model": self.model,
+                "input": chunks
             },
-            timeout=60
+            timeout=120
         )
-        response.raise_for_status()
+        if not response.ok:
+            raise RuntimeError(
+                f"Ollama /api/embed respondeu HTTP {response.status_code}: "
+                f"{response.text}"
+            )
 
-        print("Embedding: \n")
-        print(response.json()["embeddings"][0])
+        data = response.json()
 
-        return response.json()["embeddings"][0]
+        embeddings = data.get("embeddings")
+
+        print(f"Embeddings gerados: {len(embeddings) if embeddings else 0}")
+
+        if not embeddings or len(embeddings) != len(chunks):
+            raise ValueError("Quantidade de embeddings retornada é inválida.")
+
+        return embeddings

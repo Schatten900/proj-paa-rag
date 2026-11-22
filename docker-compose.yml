@@ -5,10 +5,13 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: bot-backend
+    container_name: backend-rag
     ports:
       - "5000:5000"
     environment:
+      HF_DATASET_NAME: ${HF_DATASET_NAME:-sci-datasets/fineweb-edu-sci}
+      HF_MAX_DOCUMENTS: ${HF_MAX_DOCUMENTS:-5}
+      HF_MAX_BYTES: ${HF_MAX_BYTES:-5242880}
       OLLAMA_URL: http://ollama:11434
       OLLAMA_LLM_MODEL: qwen2.5:3b    
       OLLAMA_EMBEDDING_MODEL: nomic-embed-text
@@ -26,12 +29,12 @@ services:
     build:
       context: ./ollama
       dockerfile: Dockerfile
-    container_name: bot-ollama
+    container_name: ollama-rag
     environment:
       OLLAMA_MODEL: qwen2.5:3b        
       OLLAMA_EMBEDDING_MODEL: nomic-embed-text
     ports:
-      - "11434:11434"
+      - "11435:11434"
     volumes:
       - ollama_data:/root/.ollama
     healthcheck:
@@ -44,7 +47,7 @@ services:
 
   qdrant:
     image: qdrant/qdrant:latest
-    container_name: bot-qdrant
+    container_name: qdrant-rag
     ports:
       - "6333:6333"
       - "6334:6334"
@@ -60,6 +63,6 @@ services:
 
 volumes:
   ollama_data:
-    name: bot_ollama_data
+    name: ollama_data
   qdrant_data:
-    name: bot_qdrant_data
+    name: qdrant_data

@@ -36,7 +36,11 @@ qdrant_repository = QdrantRepository(qdrant_client)
 #=============
 
 embedding_service = EmbeddingService()
-dataset_loader_service = DatasetLoaderService()
+dataset_loader_service = DatasetLoaderService(
+    dataset_name=settings.HF_DATASET_NAME,
+    max_documents=settings.HF_MAX_DOCUMENTS,
+    max_bytes=settings.HF_MAX_BYTES,
+)
 markdown_service = MarkdownService()
 spliter_service = SpliterService(embedding_service)
 ingestion_service = IngestionService(
@@ -59,21 +63,33 @@ chat_service = ChatService(
 )
 
 
-
 #=============
 # Rotas
 #=============
+
+@app.post("/health")
+def health():
+    try:
+        return jsonify(
+            {"message":"iniciado com sucesso!",
+             "status":"ok"}),200
+
+
+    except Exception as e:
+        return jsonify({"error": str(e)}),500
+
 
 # Serve para alimentar o banco vetorial com os dados
 @app.post("/ingest")
 def ingest():
     try:
-        ingestion_service.ingest()
+        result = ingestion_service.ingest()
 
-        return jsonify({ 
-            "status":"ok", 
-            "message":"Banco carregado com sucesso!"
-            }), 200
+        return jsonify({
+            "status": "ok",
+            "message": "Ingestão concluída.",
+            **result,
+        }), 200
 
     except Exception as e:
         return jsonify({"error": str(e)}), 500
