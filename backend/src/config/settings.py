@@ -2,13 +2,6 @@ import os
 
 
 class Settings:
-    HF_DATASET_NAME = os.getenv(
-        "HF_DATASET_NAME",
-        "sci-datasets/fineweb-edu-sci"
-    )
-    HF_MAX_DOCUMENTS = int(os.getenv("HF_MAX_DOCUMENTS", "5"))          # max documentos = 100000000
-    HF_MAX_BYTES = int(os.getenv("HF_MAX_BYTES", str(5 * 1024 * 1024))) # 10737418240 bytes para os 10gb 
-
     QDRANT_URL = os.getenv(
         "QDRANT_URL",
         "http://qdrant:6333"
@@ -33,6 +26,19 @@ class Settings:
         "OLLAMA_EMBEDDING_MODEL",
         "nomic-embed-text"
     )
+
+    VEC_W2V = "w2v_avg"
+    VEC_SENTENCE = "sentence"
+
+    W2V_DIM = int(os.getenv("W2V_DIM", "300"))
+    SENT_DIM = int(os.getenv("SENT_DIM", "768"))        # nomic-embed-text = 768
+    W2V_MODEL_PATH = os.getenv("W2V_MODEL_PATH", "/app/models/w2v.kv")
+
+    EMBED_DOC_PREFIX = os.getenv("EMBED_DOC_PREFIX", "search_document: ")
+    EMBED_QUERY_PREFIX = os.getenv("EMBED_QUERY_PREFIX", "search_query: ")
+
+    HNSW_M = int(os.getenv("HNSW_M", "16"))
+    HNSW_EF_CONSTRUCT = int(os.getenv("HNSW_EF_CONSTRUCT", "100"))
 
 
 settings = Settings()
