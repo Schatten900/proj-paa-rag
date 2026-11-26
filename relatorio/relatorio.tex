@@ -1,0 +1,371 @@
+\documentclass[journal,onecolumn]{IEEEtran}
+
+% -------------------------------------------------
+% PACOTES
+% -------------------------------------------------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{hyperref}
+\usepackage{microtype}
+
+% -------------------------------------------------
+% INFORMAÇÕES DO ARTIGO
+% -------------------------------------------------
+\title{Chat Científico: Desenvolvimento de um Chatbot
+	Baseado em Geração Aumentada por Recuperação (RAG)}
+
+\author{Carlos Cauã Rocha, Ricardo Martins Fortes e
+	Welton de Almeida Braga}
+
+\begin{document}
+	
+	\maketitle
+	
+	% -------------------------------------------------
+	% RESUMO
+	% -------------------------------------------------
+	\begin{abstract}
+		Este trabalho apresenta o desenvolvimento de uma aplicação
+		de chatbot científico fundamentada na técnica de Geração
+		Aumentada por Recuperação (Retrieval-Augmented Generation --
+		RAG), cujo objetivo é fornecer respostas contextualizadas
+		a partir de uma base de conhecimento científico e, assim,
+		mitigar a ocorrência de alucinações em modelos de linguagem
+		de grande escala (Large Language Models -- LLMs). A solução
+		integra um processo de pré-processamento documental,
+		geração de representações vetoriais (embeddings),
+		armazenamento em banco de dados vetorial e recuperação de
+		informações semanticamente relevantes. Os documentos são
+		processados e disponibilizados como contexto ao modelo de
+		linguagem durante a geração das respostas. A aplicação
+		utiliza tecnologias como Flask, Docker, Ollama e Qdrant,
+		com o propósito de oferecer uma arquitetura modular e
+		baseada na execução local dos modelos de inteligência
+		artificial.
+	\end{abstract}
+	
+	\begin{IEEEkeywords}
+		Inteligência Artificial, Modelos de Linguagem, RAG,
+		Recuperação de Informação, Embeddings, Banco de Dados
+		Vetorial, Chatbot Científico.
+	\end{IEEEkeywords}
+	
+	% -------------------------------------------------
+	% INTRODUÇÃO
+	% -------------------------------------------------
+	\section{Introdução}
+	
+	A crescente popularização dos sistemas de inteligência
+	artificial, especialmente dos modelos de linguagem de grande
+	escala (LLMs), ampliou significativamente as possibilidades
+	de utilização dessas tecnologias em atividades cotidianas,
+	acadêmicas e profissionais. Entretanto, apesar de sua
+	capacidade de compreender e gerar textos em linguagem
+	natural, esses modelos apresentam limitações relacionadas
+	à confiabilidade das informações produzidas. Entre os
+	problemas mais relevantes está a ocorrência de alucinações,
+	fenômeno caracterizado pela geração de informações
+	incorretas, imprecisas ou sem fundamentação verificável,
+	frequentemente apresentadas de maneira coerente e
+	convincente.
+	
+	Esse comportamento está associado à própria natureza dos
+	modelos generativos, que produzem respostas a partir de
+	padrões estatísticos aprendidos durante o treinamento.
+	Consequentemente, na ausência de informações suficientes
+	ou diante de questionamentos que ultrapassam seu
+	conhecimento disponível, uma LLM pode produzir respostas
+	plausíveis, mas factualmente incorretas. Essa limitação
+	torna-se particularmente relevante em aplicações
+	científicas e acadêmicas, nas quais a precisão das
+	informações e a possibilidade de verificar suas fontes
+	são requisitos fundamentais.
+	
+	Nesse contexto, diferentes abordagens têm sido propostas
+	para aumentar a confiabilidade dos modelos de linguagem.
+	Uma dessas abordagens é a Geração Aumentada por Recuperação
+	(Retrieval-Augmented Generation -- RAG), que combina a
+	capacidade generativa das LLMs com mecanismos externos de
+	recuperação de informação. Em vez de depender exclusivamente
+	do conhecimento adquirido durante o treinamento, o modelo
+	recebe informações adicionais recuperadas de uma base de
+	conhecimento, utilizando-as como referência para elaborar
+	suas respostas.
+	
+	A utilização dessa técnica permite incorporar informações
+	específicas e atualizáveis ao processo de geração, além de
+	possibilitar a identificação dos documentos utilizados como
+	fonte de contexto. Entretanto, a qualidade das respostas
+	permanece condicionada à relevância dos documentos
+	recuperados, à organização da base de conhecimento e à
+	capacidade do modelo de interpretar adequadamente as
+	informações fornecidas.
+	
+	Diante disso, este trabalho propõe o desenvolvimento de
+	um chatbot científico baseado em RAG, capaz de responder
+	a questionamentos relacionados a diferentes áreas do
+	conhecimento, utilizando documentos científicos como
+	fonte externa de informação. Busca-se, além de implementar
+	a arquitetura, investigar diferentes estratégias de
+	recuperação de contexto e analisar seus efeitos sobre o
+	processo de geração das respostas.
+	
+	% -------------------------------------------------
+	% METODOLOGIA
+	% -------------------------------------------------
+	\section{Metodologia}
+	
+	O desenvolvimento da aplicação foi estruturado a partir
+	de uma arquitetura baseada em RAG, na qual o processamento
+	das informações ocorre por meio de etapas independentes
+	e integradas. O fluxo contempla a obtenção e o
+	pré-processamento dos documentos, a geração de embeddings,
+	o armazenamento vetorial, a recuperação de informações
+	relevantes e, por fim, a construção do contexto utilizado
+	pelo modelo de linguagem.
+	
+	A aplicação foi concebida para atender a questionamentos
+	relacionados a diferentes áreas do conhecimento, incluindo
+	Física, Química, Biologia e Computação, entre outros
+	assuntos de natureza acadêmica e científica.
+	
+	Para implementar essa arquitetura, foram utilizadas
+	diferentes tecnologias, cada uma responsável por uma
+	parte específica do sistema. O Flask, framework Python,
+	foi empregado no desenvolvimento dos serviços responsáveis
+	pelo processamento das requisições e pela disponibilização
+	das funcionalidades por meio de uma API REST. O Docker
+	foi utilizado para a conteinerização e organização dos
+	componentes da infraestrutura, enquanto o Ollama
+	possibilitou a execução local dos modelos de linguagem
+	e de embedding.
+	
+	O armazenamento e a recuperação dos dados vetoriais são
+	realizados por meio do Qdrant, banco de dados especializado
+	em operações de busca por similaridade. Por fim, foi
+	desenvolvida uma interface web para permitir a interação
+	entre os usuários e os serviços disponibilizados pela
+	aplicação.
+	
+	\subsection{Pré-processamento dos Documentos}
+	
+	A construção da base de conhecimento iniciou-se com a
+	obtenção de dados por meio da plataforma Hugging Face.
+	Para essa finalidade, foi selecionado o conjunto de dados
+	\texttt{sci-datasets/fineweb-edu-sci}, devido à sua
+	disponibilidade de conteúdo relacionado ao conhecimento
+	científico e educacional.
+	
+	O processo de importação foi implementado em Python e
+	permite configurar o volume de dados a ser obtido,
+	expresso em bytes. Essa configuração possibilita controlar
+	a quantidade de informações utilizada na construção da
+	base de conhecimento, facilitando a realização de
+	experimentos com diferentes volumes de dados.
+	
+	Após a importação, os documentos passam por uma etapa
+	de conversão para o formato Markdown (\texttt{.md}).
+	Essa escolha busca preservar e explicitar a organização
+	estrutural do conteúdo, permitindo distinguir elementos
+	como títulos, subtítulos, parágrafos, tabelas e trechos
+	de código. Essa representação facilita o processamento
+	posterior e contribui para uma segmentação mais coerente
+	dos documentos.
+	
+	Em seguida, os arquivos são submetidos a um processo de
+	segmentação realizado por um componente denominado
+	\textit{splitter}. Sua responsabilidade consiste em
+	dividir os documentos em unidades menores de informação,
+	denominadas \textit{chunks}, que serão posteriormente
+	convertidas em representações vetoriais e armazenadas
+	no banco de dados.
+	
+	Diferentemente de uma divisão exclusivamente baseada em
+	uma quantidade fixa de caracteres, o processamento
+	considera a estrutura sintática do Markdown. Dessa forma,
+	busca-se preservar a integridade de elementos que
+	possuem significado estrutural próprio, como tabelas e
+	blocos de código, evitando que sejam fragmentados de
+	maneira inadequada. A segmentação também considera a
+	hierarquia de títulos e subtítulos, permitindo manter
+	informações sobre a localização de cada trecho dentro
+	do documento original.
+	
+	Para interpretar essa estrutura, foi utilizada a
+	biblioteca \texttt{MarkdownIt}, responsável pela
+	tokenização do conteúdo Markdown e pela disponibilização
+	de uma representação hierárquica dos elementos
+	identificados. A partir dessa estrutura, a aplicação
+	consegue distinguir diferentes tipos de conteúdo durante
+	a construção dos \textit{chunks}, incluindo textos
+	convencionais, tabelas, títulos, subtítulos e trechos
+	de código.
+	
+	Além do conteúdo textual, cada unidade segmentada recebe
+	metadados que permitem preservar informações sobre sua
+	origem. Entre esses dados estão a identificação do
+	documento, a seção correspondente e o assunto associado
+	ao trecho, quando disponível. Essas informações são
+	armazenadas juntamente aos vetores no Qdrant, permitindo
+	recuperar não apenas o conteúdo relevante, mas também
+	sua procedência documental.
+	
+	\subsection{Geração de Embeddings}
+	
+	Após a segmentação dos documentos, inicia-se a etapa
+	de geração dos \textit{embeddings}, responsável por
+	transformar os conteúdos textuais em representações
+	numéricas que podem ser processadas por mecanismos de
+	busca vetorial.
+	
+	Um \textit{embedding} consiste em uma representação
+	de um conteúdo em um espaço vetorial multidimensional,
+	no qual relações semânticas entre diferentes textos
+	podem ser expressas por meio de distâncias ou medidas
+	de similaridade. Dessa maneira, conteúdos que apresentam
+	significados semelhantes tendem a possuir representações
+	vetoriais próximas, mesmo quando utilizam palavras ou
+	construções linguísticas distintas.
+	
+	Essa característica permite que o sistema realize
+	consultas fundamentadas na similaridade semântica entre
+	a pergunta do usuário e os documentos armazenados,
+	superando parcialmente as limitações de mecanismos
+	baseados exclusivamente na correspondência literal
+	de termos.
+	
+	Para essa finalidade, foi utilizado o modelo
+	\texttt{nomic-embed-text}, executado localmente por meio
+	do Ollama. Cada \textit{chunk} produzido durante o
+	pré-processamento é encaminhado ao modelo, que retorna
+	sua respectiva representação vetorial.
+	
+	A aplicação organiza esse processamento em lotes
+	(\textit{batches}), permitindo gerar embeddings de
+	múltiplos \textit{chunks} em uma mesma operação lógica.
+	Após a geração, os vetores são encaminhados ao Qdrant
+	e armazenados juntamente aos respectivos conteúdos
+	textuais e metadados.
+	
+	Essa organização permite que os documentos sejam
+	consultados posteriormente por meio de operações de
+	busca vetorial, nas quais a pergunta submetida pelo
+	usuário também é convertida em uma representação
+	compatível com o espaço vetorial utilizado na indexação.
+	
+	\subsection{Construção do Prompt}
+	
+	A construção do \textit{prompt} corresponde à etapa
+	responsável por organizar as informações que serão
+	encaminhadas ao modelo de linguagem para a geração
+	da resposta. Seu objetivo é fornecer instruções claras
+	sobre o comportamento esperado da LLM e disponibilizar
+	o contexto recuperado durante a etapa de busca.
+	
+	Para organizar essas informações, o \textit{prompt}
+	é estruturado em três componentes principais:
+	\textit{System Prompt}, \textit{User Prompt} e
+	\textit{Context Prompt}.
+	
+	O \textit{System Prompt} estabelece as instruções
+	gerais que orientam o comportamento do modelo durante
+	a interação. Nesse componente são definidas as regras
+	relacionadas ao formato das respostas, ao estilo de
+	comunicação, às restrições de segurança e à utilização
+	das informações disponibilizadas como contexto.
+	
+	O \textit{User Prompt} representa a solicitação
+	propriamente dita, sendo composto pela pergunta enviada
+	pelo usuário por meio da interface web. Esse conteúdo
+	constitui a entrada principal para a qual o sistema
+	deve produzir uma resposta.
+	
+	Por sua vez, o \textit{Context Prompt} reúne os
+	fragmentos de informação recuperados a partir das
+	consultas realizadas no banco de dados vetorial.
+	Esses fragmentos são incorporados ao \textit{prompt}
+	para fornecer referências externas ao modelo,
+	orientando a elaboração de uma resposta fundamentada
+	no conteúdo disponível na base de conhecimento.
+	
+	A recuperação dessas informações é realizada por meio
+	de diferentes estratégias de busca implementadas no
+	sistema. Cada abordagem possui características próprias
+	quanto à identificação e à seleção dos documentos
+	relevantes, sendo sua avaliação um dos principais
+	objetivos experimentais deste trabalho.
+	
+	Dessa forma, a construção do \textit{prompt} estabelece
+	a integração entre a pergunta do usuário, as instruções
+	definidas para o modelo e o conhecimento recuperado
+	externamente, constituindo uma etapa fundamental para
+	o funcionamento da arquitetura RAG.
+	
+	\subsection{Geração e Processamento das Respostas}
+	
+	A etapa final do fluxo corresponde ao encaminhamento
+	do \textit{prompt} construído ao modelo de linguagem,
+	que utiliza as instruções e o contexto disponibilizado
+	para produzir uma resposta à solicitação do usuário.
+	
+	A comunicação com o modelo é realizada por meio do
+	Ollama, responsável por disponibilizar a inferência
+	local da LLM. Após a conclusão do processamento, a
+	aplicação recebe o resultado em formato JSON e realiza
+	a extração e a organização dos campos necessários
+	para sua apresentação.
+	
+	Além do conteúdo textual gerado, a resposta é
+	acompanhada de informações relacionadas às fontes
+	utilizadas durante a recuperação do contexto, incluindo
+	a identificação do documento consultado e da seção
+	correspondente. Esses metadados permitem estabelecer
+	uma relação entre a resposta produzida e os documentos
+	que forneceram as informações utilizadas pelo modelo,
+	contribuindo para a rastreabilidade do processo.
+	
+	Por se tratar de uma solução baseada na execução local
+	de modelos de linguagem, o desempenho da aplicação
+	depende diretamente dos recursos computacionais
+	disponíveis no ambiente de execução. Aspectos como
+	capacidade de processamento, memória disponível e
+	características do modelo utilizado podem influenciar
+	o tempo necessário para a geração das respostas.
+	
+	% -------------------------------------------------
+	% ANÁLISE DAS BUSCAS
+	% -------------------------------------------------
+	\section{Análise das Estratégias de Busca}
+	
+	A recuperação de informações constitui uma das etapas
+	mais relevantes de uma arquitetura RAG, uma vez que a
+	qualidade do contexto disponibilizado ao modelo de
+	linguagem depende diretamente da capacidade do mecanismo
+	de busca de identificar documentos pertinentes à
+	solicitação do usuário.
+	
+	Nesse sentido, foram implementadas diferentes
+	estratégias de recuperação de informações com o
+	objetivo de investigar seus comportamentos diante
+	de consultas relacionadas ao domínio científico.
+	
+	A análise considera as características de cada
+	abordagem, sua capacidade de identificar conteúdos
+	semanticamente relevantes e a influência dos resultados
+	recuperados sobre a construção do contexto encaminhado
+	à LLM.
+	
+	Nas subseções seguintes, serão apresentadas as
+	estratégias de busca utilizadas, as configurações
+	adotadas durante os experimentos e os resultados
+	obtidos. A partir dessa comparação, busca-se identificar
+	as abordagens mais adequadas para a recuperação de
+	informações na aplicação desenvolvida.
+	
+\end{document}
+```
