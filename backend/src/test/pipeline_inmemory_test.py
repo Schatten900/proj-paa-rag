@@ -92,6 +92,26 @@ def test_reingesting_does_not_duplicate_points(pipeline):
     assert repository.client.count(repository.collection_name).count == first["points_saved"]
 
 
+def test_sentence_search_keeps_chunks_without_word2vec_vectors(pipeline, monkeypatch):
+    service, repository, embedders = pipeline
+    service.train_word2vec()
+    word2vec = embedders[settings.VEC_W2V]
+    monkeypatch.setattr(word2vec, "embed_documents",
+                        lambda chunks: [None for _ in chunks])
+
+    result = service.ingest()
+
+    assert result["points_saved"] > 0
+    point = repository.client.scroll(
+        repository.collection_name, limit=1, with_vectors=True
+    )[0][0]
+    assert set(point.vector) == {settings.VEC_SENTENCE}
+
+    query = embedders[settings.VEC_SENTENCE].embed_query("galáxia estrelas universo")
+    hits = repository.search(query, using=settings.VEC_SENTENCE, exact=True)
+    assert hits
+
+
 @pytest.mark.parametrize("using", ["sentence", "w2v_avg"])
 @pytest.mark.parametrize("exact", [True, False])
 def test_search_finds_the_matching_topic_with_each_vector_and_mode(pipeline, using, exact):

@@ -272,7 +272,7 @@ class SpliterService:
             yield build_chunk("\n\n".join(buffer))
 
 
-    # Retorna cada chunk com TODOS os seus vetores nomeados
+    # Retorna cada chunk com os vetores nomeados que foram gerados.
     def read_markdown(self, markdown: str, document_id: str, metadata: dict
                       ) -> Iterator[tuple[Chunk, dict[str, list[float]]]]:
 
@@ -292,10 +292,14 @@ class SpliterService:
             }
 
             for i, chunk in enumerate(batch):
-                vectors = {name: per_model[name][i] for name in per_model}
+                vectors: dict[str, list[float]] = {}
+                for name, model_vectors in per_model.items():
+                    vector = model_vectors[i]
+                    if vector is not None:
+                        vectors[name] = vector
 
-                # O Word2Vec devolve None quando nenhuma palavra do chunk está no vocabulário
-                if any(vector is None for vector in vectors.values()):
+                # Qdrant exige pelo menos um vetor nomeado por ponto.
+                if not vectors:
                     continue
 
                 yield chunk, vectors

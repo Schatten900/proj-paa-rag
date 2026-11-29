@@ -168,13 +168,16 @@ def test_chunk_ids_are_stable_across_runs(build):
     assert len({p.id for p in all_points(first)}) == 2
 
 
-def test_chunks_without_a_w2v_vector_are_not_indexed(build):
+def test_chunks_without_a_w2v_vector_keep_the_sentence_vector(build):
     env = build(make_documents(2), w2v_vector=None)
 
     result = env.service.ingest()
 
-    assert result["points_saved"] == 0
-    assert all_points(env) == []
+    points = all_points(env)
+    assert result["points_saved"] == 2
+    assert len(points) == 2
+    assert all(point.vector == {settings.VEC_SENTENCE: [0.1, 0.1, 0.1]}
+               for point in points)
 
 
 def test_ingest_requires_the_word2vec_model_before_touching_qdrant(build):

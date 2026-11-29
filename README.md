@@ -58,6 +58,8 @@ flowchart LR
 
 O registro original, o texto convertido, o chunk e seu vetor são conceitos diferentes. O Qdrant deve receber um ponto por chunk, não apenas uma lista de números; o texto e a origem ficam no payload para serem usados na resposta.
 
+Se um modelo de embedding não conseguir gerar um vetor para determinado chunk, os vetores disponíveis ainda são indexados. O chunk só é omitido quando nenhum vetor é gerado; buscas por um vetor nomeado retornam apenas os pontos que contêm esse vetor.
+
 ### Pipeline de chat
 
 1. O cliente envia uma pergunta para `POST /chat`.

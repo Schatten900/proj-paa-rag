@@ -1,3 +1,5 @@
+import pytest
+
 from src.services.spliter.spliter_services import SpliterService
 
 
@@ -156,10 +158,29 @@ def test_read_markdown_returns_every_named_vector_for_each_chunk():
     assert sentence.received == [[chunk.content]]
 
 
-def test_read_markdown_skips_chunks_without_a_w2v_vector():
-    service = SpliterService({"sentence": FakeEmbedder([0.1]), "w2v_avg": FakeEmbedder(None)})
+@pytest.mark.parametrize(
+    ("sentence_vector", "w2v_vector", "expected_vectors"),
+    [
+        ([0.1], None, {"sentence": [0.1]}),
+        (None, [0.3], {"w2v_avg": [0.3]}),
+        (None, None, None),
+    ],
+)
+def test_read_markdown_keeps_chunks_with_any_available_vector(
+    sentence_vector, w2v_vector, expected_vectors
+):
+    service = SpliterService({
+        "sentence": FakeEmbedder(sentence_vector),
+        "w2v_avg": FakeEmbedder(w2v_vector),
+    })
 
-    assert list(service.read_markdown("# T\n\nTexto simples.", "doc-1", {})) == []
+    results = list(service.read_markdown("# T\n\nTexto simples.", "doc-1", {}))
+
+    if expected_vectors is None:
+        assert results == []
+    else:
+        assert len(results) == 1
+        assert results[0][1] == expected_vectors
 
 
 def test_read_markdown_without_content_returns_nothing():
