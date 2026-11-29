@@ -103,3 +103,25 @@ def test_text_overlap_keeps_section_context_and_whole_words():
     assert "suficientes." in chunks[0].content
     assert chunks[1].content.startswith("# Guia\n\nsuficientes.")
     assert all(len(chunk.content) <= service.CHUNK_SIZE for chunk in chunks)
+
+class _FakeEmbedder:
+    def __init__(self, value):
+        self.value = value
+
+    def embed_documents(self, texts):
+        return [self.value for _ in texts]
+
+
+def test_read_markdown_returns_every_named_vector():
+    service = SpliterService({"sentence": _FakeEmbedder([0.1]), "w2v_avg": _FakeEmbedder([0.2])})
+
+    results = list(service.read_markdown("# T\n\nTexto simples.", "doc-1", {}))
+
+    assert results
+    assert set(results[0][1]) == {"sentence", "w2v_avg"}
+
+
+def test_read_markdown_skips_chunks_without_w2v_vector():
+    service = SpliterService({"sentence": _FakeEmbedder([0.1]), "w2v_avg": _FakeEmbedder(None)})
+
+    assert list(service.read_markdown("# T\n\nTexto simples.", "doc-1", {})) == []

@@ -25,7 +25,7 @@ services:
       qdrant:
         condition: service_healthy
     volumes:
-      - ./backend/src:/app/src
+      - ./backend/src:/app/src:z
       - w2v_models:/app/models
     restart: unless-stopped
 
