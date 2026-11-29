@@ -63,7 +63,7 @@ ingestion_service = IngestionService(
 job_runner = JobRunner()
 
 rag_service = RagService(
-    embedding_service,
+    embedders,
     ingestion_service,
     qdrant_repository,
 )
