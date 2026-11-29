@@ -70,7 +70,15 @@ class IngestionService:
         os.makedirs(os.path.dirname(settings.W2V_MODEL_PATH), exist_ok=True)
 
         # LineSentence é reiniciável (o gensim percorre o corpus várias vezes)
-        self.word2vec_service.train(LineSentence(settings.W2V_CORPUS_PATH))
+        try:
+            self.word2vec_service.train(LineSentence(settings.W2V_CORPUS_PATH))
+        except RuntimeError as exc:
+            raise RuntimeError(
+                f"O Word2Vec não treinou: o corpus tem {stats['tokens']} tokens em "
+                f"{stats['documents']} documentos e nenhuma palavra atingiu o mínimo de "
+                "5 ocorrências (min_count). Aumente max_docs (e HF_MAX_BYTES). "
+                f"Detalhe do gensim: {exc}"
+            ) from exc
 
         return {**stats,
                 "vocab_size": len(self.word2vec_service.kv.key_to_index),

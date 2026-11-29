@@ -1,0 +1,48 @@
+# ---- Ambientes virtuais Python (nunca versionar) ----
+.venv/
+venv/
+env/
+ENV/
+
+# ---- Bytecode e caches do Python / testes ----
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ---- Segredos e configuração local ----
+.env
+.env.*
+!.env.example
+
+# ---- Artefatos gerados em execução (w2v.kv, corpus, cache do Hugging Face) ----
+backend/models/
+hf_cache/
+.cache/
+
+# ---- Entrega da disciplina (gerada) ----
+*.zip
+
+# ---- Editores e sistema operacional ----
+.vscode/*
+!.vscode/settings.json
+.idea/
+*.swp
+*~
+.directory
+.DS_Store
+Thumbs.db
+
+# ---- LaTeX (relatorio/): auxiliares ignorados; .tex e .pdf continuam versionados ----
+relatorio/*.aux
+relatorio/*.log
+relatorio/*.out
+relatorio/*.toc
+relatorio/*.fls
+relatorio/*.fdb_latexmk
+relatorio/*.synctex.gz
+relatorio/*.bbl
+relatorio/*.blg

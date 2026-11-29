@@ -104,24 +104,77 @@ def test_text_overlap_keeps_section_context_and_whole_words():
     assert chunks[1].content.startswith("# Guia\n\nsuficientes.")
     assert all(len(chunk.content) <= service.CHUNK_SIZE for chunk in chunks)
 
-class _FakeEmbedder:
-    def __init__(self, value):
-        self.value = value
+
+def test_plain_text_without_headings_has_no_section_prefix():
+    service = SpliterService(None, chunk_size=200)
+
+    chunks = list(service.create_chunks("Texto simples de web.\nSegunda linha.", "doc", {}))
+
+    assert len(chunks) == 1
+    assert chunks[0].metadata["section"] == ""
+    assert not chunks[0].content.startswith("#")
+
+
+def test_chunk_ids_are_deterministic_for_the_same_document():
+    service = SpliterService(None, chunk_size=60, chunk_overlap=0)
+    markdown = "Frase um bem longa para forçar mais de um chunk. " * 6
+
+    first = [chunk.id for chunk in service.create_chunks(markdown, "doc-1", {})]
+    second = [chunk.id for chunk in service.create_chunks(markdown, "doc-1", {})]
+    other = [chunk.id for chunk in service.create_chunks(markdown, "doc-2", {})]
+
+    assert first == second
+    assert len(set(first)) == len(first)
+    assert first != other
+
+
+# ---------- read_markdown: vetores nomeados ----------
+
+class FakeEmbedder:
+    def __init__(self, vector):
+        self.vector = vector
+        self.received = []
 
     def embed_documents(self, texts):
-        return [self.value for _ in texts]
+        self.received.append(list(texts))
+        return [self.vector for _ in texts]
 
 
-def test_read_markdown_returns_every_named_vector():
-    service = SpliterService({"sentence": _FakeEmbedder([0.1]), "w2v_avg": _FakeEmbedder([0.2])})
+def test_read_markdown_returns_every_named_vector_for_each_chunk():
+    sentence = FakeEmbedder([0.1, 0.2])
+    w2v = FakeEmbedder([0.3])
+    service = SpliterService({"sentence": sentence, "w2v_avg": w2v})
 
-    results = list(service.read_markdown("# T\n\nTexto simples.", "doc-1", {}))
+    results = list(service.read_markdown("# T\n\nTexto simples.", "doc-1", {"url": "u"}))
 
-    assert results
-    assert set(results[0][1]) == {"sentence", "w2v_avg"}
+    assert len(results) == 1
+    chunk, vectors = results[0]
+    assert vectors == {"sentence": [0.1, 0.2], "w2v_avg": [0.3]}
+    assert chunk.document_id == "doc-1"
+    assert chunk.metadata["url"] == "u"
+    # os embedders recebem exatamente o texto do chunk
+    assert sentence.received == [[chunk.content]]
 
 
-def test_read_markdown_skips_chunks_without_w2v_vector():
-    service = SpliterService({"sentence": _FakeEmbedder([0.1]), "w2v_avg": _FakeEmbedder(None)})
+def test_read_markdown_skips_chunks_without_a_w2v_vector():
+    service = SpliterService({"sentence": FakeEmbedder([0.1]), "w2v_avg": FakeEmbedder(None)})
 
     assert list(service.read_markdown("# T\n\nTexto simples.", "doc-1", {})) == []
+
+
+def test_read_markdown_without_content_returns_nothing():
+    service = SpliterService({"sentence": FakeEmbedder([0.1])})
+
+    assert list(service.read_markdown("", "doc-1", {})) == []
+
+
+def test_read_markdown_sends_chunks_in_batches_of_32():
+    sentence = FakeEmbedder([0.1])
+    service = SpliterService({"sentence": sentence}, chunk_size=30, chunk_overlap=0)
+    markdown = "\n\n".join(f"Parágrafo número {i} com texto." for i in range(70))
+
+    results = list(service.read_markdown(markdown, "doc-1", {}))
+
+    assert len(results) > 32
+    assert max(len(batch) for batch in sentence.received) <= 32
+    assert sum(len(batch) for batch in sentence.received) == len(results)
