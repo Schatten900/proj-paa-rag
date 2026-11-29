@@ -11,3 +11,5 @@ datasets>=3.0,<5.0
 markdown-it-py
 
 gensim==4.4.0
+
+ragas==0.4.4

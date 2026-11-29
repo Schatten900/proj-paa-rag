@@ -173,20 +173,53 @@ O formato de resposta do chat é:
 
 O campo `message` é obrigatório. Para uma busca Word2Vec, o modelo precisa ter sido treinado e o índice deve conter o vetor `w2v_avg`; a primeira consulta a uma coleção vazia tenta iniciar a ingestão automaticamente.
 
-`sources` lista os chunks efetivamente usados como contexto, com identificadores do documento e do ponto Qdrant, origem e score. O método `ChatService.chat_with_trace()` também preserva a pergunta, os contextos textuais, a resposta e as fontes. `ChatTrace.to_ragas_record(reference=...)` converte pergunta, contextos e resposta para um registro no formato `user_input`, `retrieved_contexts`, `response` e `reference`, pronto para a etapa de avaliação RAGAS. Esta mudança prepara os dados; a execução do framework e a instalação de RAGAS ficam para o passo de avaliação.
+`sources` lista os chunks efetivamente usados como contexto, com identificadores do documento e do ponto Qdrant, origem e score. `ChatService.chat_with_trace()` preserva pergunta, contextos, resposta e fontes; `ChatTrace.to_ragas_record(reference=...)` converte o rastro para o formato de entrada do RAGAS.
 
 ### Comparar os métodos de busca
 
-Crie um arquivo JSONL com consultas rotuladas. Cada linha deve conter uma pergunta e os IDs dos documentos relevantes, usando os valores `document_id` preservados no payload do Qdrant:
+#### Preparar o corpus
+
+O Compose padrão limita a ingestão a 5 documentos e 5 MiB. Para uma execução de avaliação alinhada ao requisito de 10 GB, use o override opcional, que remove o limite de documentos, configura um teto de 10 GB decimais e separa o índice em `knowledge_base_eval`. Isso não inicia o download ou a ingestão por si só:
 
 ```
-{"query":"Como as estrelas se formam?","relevant_document_ids":["documento-123","documento-456"]}
+docker compose -f docker-compose.yml -f docker-compose.eval.yml up -d --build
 ```
 
-Os rótulos devem ser revisados pelo grupo; sem eles não é possível medir relevância semântica de forma confiável. Com a coleção indexada, o Word2Vec treinado e os serviços do Compose em execução:
+Treine o Word2Vec e aguarde o job concluir antes de indexar:
 
 ```
-docker cp benchmark_queries.jsonl backend-rag:/tmp/benchmark_queries.jsonl
+curl -X POST http://localhost:5000/ingest/w2v
+curl http://localhost:5000/ingest/status
+curl -X POST http://localhost:5000/ingest/index
+curl http://localhost:5000/ingest/status
+```
+
+O resultado do treinamento informa `bytes_loaded`; o da indexação, `bytes_indexed`. São bytes do texto original processado, não do armazenamento final do Qdrant. Confira esses valores antes de afirmar que o corpus atingiu 10 GB. O limite é configurável por `HF_MAX_BYTES` e `HF_MAX_DOCUMENTS`. Treine e indexe com os mesmos limites. O processamento de 10 GB pode levar bastante tempo e requer espaço de armazenamento e memória adequados.
+
+#### Preparar consultas rotuladas
+
+Há oito perguntas candidatas em [evaluation_queries.template.jsonl](./backend/src/evaluation_queries.template.jsonl), cobrindo astronomia, biologia, clima e química. São apenas sementes: substitua ou remova qualquer pergunta que não possa ser respondida a partir do corpus efetivamente indexado.
+
+Copie o template e preencha, manualmente, `relevant_document_ids` com IDs existentes no payload do Qdrant e `reference` com uma resposta curta sustentada por esses documentos:
+
+```
+cp backend/src/evaluation_queries.template.jsonl backend/src/evaluation_queries.jsonl
+```
+
+Cada linha deve conter pergunta e documentos relevantes:
+
+```
+{"case_id":"sci-01","category":"astronomia","query":"O que diferencia uma estrela de um planeta?","relevant_document_ids":["ID_REAL_DO_QDRANT"],"reference":"Resposta breve baseada no documento rotulado."}
+```
+
+Os IDs e referências não são preenchidos automaticamente: os rótulos devem ser conferidos pelo grupo. O benchmark rejeita linhas sem `relevant_document_ids`; não use IDs fictícios. O avaliador RAGAS também exige `reference` não vazia para cada caso que será avaliado.
+
+#### Executar o benchmark de recuperação
+
+Com o índice completo, copie o conjunto rotulado para o container e rode:
+
+```
+docker cp backend/src/evaluation_queries.jsonl backend-rag:/tmp/benchmark_queries.jsonl
 docker compose exec backend python -m src.search_benchmark \
 	--queries /tmp/benchmark_queries.jsonl \
 	--output /tmp/search_benchmark.json \
@@ -196,7 +229,21 @@ docker cp backend-rag:/tmp/search_benchmark.json ./search_benchmark.json
 
 O benchmark compara `sentence` e `w2v_avg`, cada um com busca exata por cosseno e com HNSW. O relatório JSON inclui precisão, recall e MRR por documento, latência mediana e p95 do Qdrant, latência de embedding e recall do HNSW em relação ao resultado exato. Há uma busca de aquecimento antes das repetições; o tempo de embedding é reportado separadamente do tempo da busca. As notas de complexidade também são registradas no relatório.
 
-Para uma comparação justa, use o mesmo conjunto rotulado, a mesma coleção e os mesmos parâmetros em todos os métodos; registre também o hardware e o tamanho do índice. Esse benchmark avalia recuperação, não substitui a avaliação da resposta da LLM por RAGAS ou outro framework.
+Para uma comparação justa, use a mesma coleção/snapshot e os mesmos rótulos nos quatro modos; registre também o hardware e o tamanho do índice. Se avaliar limites de ingestão diferentes, use uma coleção separada por tamanho para não misturar os pontos persistidos. Esse benchmark avalia recuperação, não substitui a avaliação da resposta da LLM por RAGAS.
+
+#### Avaliar respostas com RAGAS
+
+O avaliador executa geração e julgamento no Ollama local, sem enviar perguntas, contextos ou respostas a um provedor externo; o tracking do RAGAS também é desativado. Por padrão, usa os seis primeiros casos do JSONL, busca os cinco melhores chunks com `sentence`/HNSW e calcula `context_recall`, `faithfulness` e `factual_correctness`. Registra também latência end-to-end por caso e média (recuperação + geração). O limite reduz o tempo de execução; ajuste `--max-cases` ou selecione/reordene casos no arquivo conforme necessário.
+
+```
+docker compose exec backend python -m src.ragas_evaluation \
+	--queries /app/src/evaluation_queries.jsonl \
+	--output /tmp/ragas_evaluation.json \
+	--using sentence --limit 5 --hnsw-ef 64 --max-cases 6
+docker cp backend-rag:/tmp/ragas_evaluation.json ./ragas_evaluation.json
+```
+
+Para avaliar outro vetor, use `--using w2v_avg` (após treinar o modelo); para busca exata, acrescente `--exact`. Cada execução grava parâmetros, modelo, casos, respostas, contextos, fontes, notas por caso e médias em JSON. Para comparar configurações, execute uma vez por configuração e preserve os relatórios separados. O modelo de julgamento é `RAGAS_EVALUATOR_MODEL`, cujo padrão é o mesmo modelo Ollama usado para geração; essa reutilização pode enviesar as notas, que devem ser interpretadas como estimativas e conferidas junto às referências.
 
 ## Configuração
 
@@ -207,16 +254,15 @@ As variáveis abaixo são definidas no `docker-compose.yml`; os valores padrão 
 | `OLLAMA_URL` | `http://ollama:11434` | Endereço do Ollama na rede do Compose |
 | `OLLAMA_LLM_MODEL` | `qwen2.5:3b` | Modelo de geração |
 | `OLLAMA_EMBEDDING_MODEL` | `nomic-embed-text` | Modelo de embeddings |
+| `RAGAS_EVALUATOR_MODEL` | valor de `OLLAMA_LLM_MODEL` | Modelo local usado pelo RAGAS como avaliador |
 | `QDRANT_URL` | `http://qdrant:6333` | Endereço do Qdrant na rede do Compose |
 | `QDRANT_COLLECTION` | `knowledge_base` | Nome da coleção vetorial |
 
-As dependências Python estão em `backend/src/requirements.txt`. O projeto usa `datasets` para viabilizar a futura integração com Hugging Face; a divisão dos textos será implementada no próprio projeto, sem uma biblioteca externa de splitter.
+As dependências Python estão em `backend/src/requirements.txt`; RAGAS está fixado em `0.4.4`.
 
-## Estado atual e próximos passos
+## Estado da implementação
 
-- **Estrutura conectada:** Flask, composição de dependências, chamadas HTTP ao Ollama e acesso ao Qdrant.
-- **A implementar:** carregamento do dataset em `DatasetLoaderService.load()`, conversão em `MarkdownService.convert()` e chunking em `SpliterService.create_chunks()`.
-- **Persistência a completar:** gerar `PointStruct` por chunk com ID, vetor e payload, e garantir que a coleção seja criada com a dimensão correta antes do `upsert`.
-- **Ingestão a validar:** atualmente `read_markdown()` retorna embeddings, mas `QdrantRepository.save()` espera pontos Qdrant; essa transformação precisa ser feita na camada de ingestão.
+- **Busca e ingestão:** os serviços de dataset, conversão/chunking, embeddings nomeados, persistência Qdrant e escolha de busca estão conectados.
+- **Avaliação:** há benchmark de recuperação para os quatro modos e avaliador RAGAS configurável, com relatórios JSON.
+- **Pendências do grupo:** processar e comprovar o tamanho exigido do corpus; revisar as perguntas candidatas e preencher IDs e referências reais; executar e guardar os relatórios em ambiente/hardware registrados.
 - **Frontend:** ainda não implementado; a interação disponível está planejada pela API HTTP.
-- **Qualidade da resposta:** o prompt pede uma resposta em JSON, mas o formato ainda precisa ser validado e aplicado de forma consistente na chamada ao modelo.

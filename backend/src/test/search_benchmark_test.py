@@ -1,7 +1,44 @@
+import json
 from types import SimpleNamespace
 
+import pytest
 from src.config.settings import settings
-from src.search_benchmark import BenchmarkQuery, retrieval_metrics, run_benchmark
+from src.search_benchmark import (
+    BenchmarkQuery,
+    load_queries,
+    retrieval_metrics,
+    run_benchmark,
+)
+
+
+def test_load_queries_preserves_ids_and_ragas_reference(tmp_path):
+    path = tmp_path / "queries.jsonl"
+    path.write_text(json.dumps({
+        "case_id": "sci-01",
+        "category": "biologia",
+        "query": "Pergunta de teste?",
+        "relevant_document_ids": ["doc-1"],
+        "reference": "Resposta de referência.",
+    }) + "\n", encoding="utf-8")
+
+    (query,) = load_queries(path)
+
+    assert query.case_id == "sci-01"
+    assert query.category == "biologia"
+    assert query.relevant_document_ids == {"doc-1"}
+    assert query.reference == "Resposta de referência."
+
+
+def test_load_queries_rejects_unannotated_candidates(tmp_path):
+    path = tmp_path / "queries.jsonl"
+    path.write_text(json.dumps({
+        "query": "Pergunta de teste?",
+        "relevant_document_ids": [],
+        "reference": "",
+    }) + "\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="relevant_document_ids"):
+        load_queries(path)
 
 
 def test_retrieval_metrics_deduplicate_documents_and_measure_ranking():

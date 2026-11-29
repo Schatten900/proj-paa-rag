@@ -24,6 +24,9 @@ class QueryEmbedder(Protocol):
 class BenchmarkQuery:
     query: str
     relevant_document_ids: set[str]
+    case_id: str | None = None
+    category: str | None = None
+    reference: str | None = None
 
 
 def load_queries(path: Path) -> list[BenchmarkQuery]:
@@ -42,8 +45,16 @@ def load_queries(path: Path) -> list[BenchmarkQuery]:
 
         query = row.get("query")
         relevant_ids = row.get("relevant_document_ids")
+        case_id = row.get("case_id")
+        category = row.get("category")
+        reference = row.get("reference")
         if not isinstance(query, str) or not query.strip():
             raise ValueError(f"{path}:{line_number}: 'query' deve ser uma string não vazia")
+        for field, value in (("case_id", case_id), ("category", category)):
+            if value is not None and (not isinstance(value, str) or not value.strip()):
+                raise ValueError(f"{path}:{line_number}: '{field}' deve ser uma string não vazia")
+        if reference is not None and not isinstance(reference, str):
+            raise ValueError(f"{path}:{line_number}: 'reference' deve ser uma string")
         if (
             not isinstance(relevant_ids, list)
             or not relevant_ids
@@ -54,9 +65,15 @@ def load_queries(path: Path) -> list[BenchmarkQuery]:
                 f"{path}:{line_number}: 'relevant_document_ids' deve conter IDs não vazios"
             )
 
+        normalized_reference = (
+            reference.strip() if isinstance(reference, str) and reference.strip() else None
+        )
         queries.append(BenchmarkQuery(
             query=query.strip(),
             relevant_document_ids={document_id.strip() for document_id in relevant_ids},
+            case_id=case_id.strip() if case_id else None,
+            category=category.strip() if category else None,
+            reference=normalized_reference,
         ))
 
     if not queries:
@@ -191,6 +208,8 @@ def run_benchmark(
 
                 record = {
                     "query_index": query_index,
+                    "case_id": case.case_id,
+                    "category": case.category,
                     "query": case.query,
                     "using": using,
                     "mode": mode,

@@ -28,6 +28,11 @@ class Settings:
         "qwen2.5:3b"  
     )
 
+    RAGAS_EVALUATOR_MODEL = os.getenv(
+        "RAGAS_EVALUATOR_MODEL",
+        OLLAMA_LLM_MODEL
+    )
+
     OLLAMA_EMBEDDING_MODEL = os.getenv(
         "OLLAMA_EMBEDDING_MODEL",
         "nomic-embed-text"

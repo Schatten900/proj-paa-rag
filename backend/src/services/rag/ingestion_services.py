@@ -42,11 +42,12 @@ class IngestionService:
         os.makedirs(os.path.dirname(path), exist_ok=True)
 
         started = time.time()
-        documents = lines = tokens_total = 0
+        documents = lines = tokens_total = bytes_loaded = 0
 
         with open(path, "w", encoding="utf-8") as out:
             for document in self.dataset_loader_service.load(max_documents):
                 documents += 1
+                bytes_loaded += len(document.content.encode("utf-8"))
                 for paragraph in _LINES.split(document.content):
                     tokens = tokenize(paragraph)
                     if len(tokens) >= 3:
@@ -57,9 +58,11 @@ class IngestionService:
                 if documents % 50 == 0:
                     self.progress = {"phase": "w2v", "step": "corpus",
                                      "documents": documents, "tokens": tokens_total,
+                                     "bytes_loaded": bytes_loaded,
                                      "elapsed_s": round(time.time() - started, 1)}
 
-        return {"documents": documents, "lines": lines, "tokens": tokens_total,
+        return {"documents": documents, "bytes_loaded": bytes_loaded,
+                "lines": lines, "tokens": tokens_total,
                 "corpus_path": path, "elapsed_s": round(time.time() - started, 1)}
 
     def train_word2vec(self, max_documents: int | None = None) -> dict:
@@ -97,7 +100,7 @@ class IngestionService:
         })
 
         started = time.time()
-        documents_processed = points_saved = 0
+        documents_processed = points_saved = bytes_indexed = 0
         points: list[PointStruct] = []
 
         documents = self.dataset_loader_service.load(max_documents)
@@ -106,6 +109,7 @@ class IngestionService:
             if position < start_doc:                 # retomada: só pula (sem embedding)
                 continue
 
+            bytes_indexed += len(document.content.encode("utf-8"))
             markdown_document = self.markdown_service.convert(document)
 
             for chunk, vectors in self.spliter_service.read_markdown(
@@ -134,6 +138,7 @@ class IngestionService:
                 self.progress = {
                     "phase": "index", "documents_processed": documents_processed,
                     "next_start_doc": start_doc + documents_processed,
+                    "bytes_indexed": bytes_indexed,
                     "points_saved": points_saved + len(points),
                     "chunks_per_s": round((points_saved + len(points)) / max(elapsed, 1e-9), 2),
                     "elapsed_s": round(elapsed, 1),
@@ -150,6 +155,7 @@ class IngestionService:
         elapsed = time.time() - started
         return {
             "documents_processed": documents_processed,
+            "bytes_indexed": bytes_indexed,
             "points_saved": points_saved,
             "chunks_per_s": round(points_saved / max(elapsed, 1e-9), 2),
             "elapsed_s": round(elapsed, 1),

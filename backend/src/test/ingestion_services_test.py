@@ -124,6 +124,9 @@ def test_ingest_returns_totals_and_waits_for_the_index(build):
     result = env.service.ingest()
 
     assert result["documents_processed"] == 3
+    assert result["bytes_indexed"] == sum(
+        len(document.content.encode("utf-8")) for document in make_documents(3)
+    )
     assert result["points_saved"] == 3
     assert result["collection_status"] == "green"
     assert env.repository.waited == 1
@@ -155,6 +158,7 @@ def test_start_doc_skips_documents_without_computing_embeddings(build):
 
     assert [p.payload["document_id"] for p in all_points(env)] == ["doc-2"]
     assert result["documents_processed"] == 1
+    assert result["bytes_indexed"] == len(make_documents(3)[2].content.encode("utf-8"))
     assert len(env.sentence.received) == 1                # os pulados não geraram embedding
 
 
@@ -202,6 +206,7 @@ def test_build_w2v_corpus_writes_one_tokenized_paragraph_per_line(build):
         lines = corpus.read().splitlines()
     assert lines == ["fotossíntese converte luz em energia", "segundo parágrafo longo aqui"]
     assert stats["documents"] == 1
+    assert stats["bytes_loaded"] == len(document.content.encode("utf-8"))
     assert stats["lines"] == 2
     assert stats["tokens"] == 9
 
