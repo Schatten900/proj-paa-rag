@@ -161,6 +161,29 @@ O formato de resposta do chat é:
 
 O campo `message` é obrigatório. Para uma busca Word2Vec, o modelo precisa ter sido treinado e o índice deve conter o vetor `w2v_avg`; a primeira consulta a uma coleção vazia tenta iniciar a ingestão automaticamente.
 
+### Comparar os métodos de busca
+
+Crie um arquivo JSONL com consultas rotuladas. Cada linha deve conter uma pergunta e os IDs dos documentos relevantes, usando os valores `document_id` preservados no payload do Qdrant:
+
+```
+{"query":"Como as estrelas se formam?","relevant_document_ids":["documento-123","documento-456"]}
+```
+
+Os rótulos devem ser revisados pelo grupo; sem eles não é possível medir relevância semântica de forma confiável. Com a coleção indexada, o Word2Vec treinado e os serviços do Compose em execução:
+
+```
+docker cp benchmark_queries.jsonl backend-rag:/tmp/benchmark_queries.jsonl
+docker compose exec backend python -m src.search_benchmark \
+	--queries /tmp/benchmark_queries.jsonl \
+	--output /tmp/search_benchmark.json \
+	--limit 5 --repeats 10 --hnsw-ef 64
+docker cp backend-rag:/tmp/search_benchmark.json ./search_benchmark.json
+```
+
+O benchmark compara `sentence` e `w2v_avg`, cada um com busca exata por cosseno e com HNSW. O relatório JSON inclui precisão, recall e MRR por documento, latência mediana e p95 do Qdrant, latência de embedding e recall do HNSW em relação ao resultado exato. Há uma busca de aquecimento antes das repetições; o tempo de embedding é reportado separadamente do tempo da busca. As notas de complexidade também são registradas no relatório.
+
+Para uma comparação justa, use o mesmo conjunto rotulado, a mesma coleção e os mesmos parâmetros em todos os métodos; registre também o hardware e o tamanho do índice. Esse benchmark avalia recuperação, não substitui a avaliação da resposta da LLM por RAGAS ou outro framework.
+
 ## Configuração
 
 As variáveis abaixo são definidas no `docker-compose.yml`; os valores padrão do backend estão em `backend/src/config/settings.py`.
