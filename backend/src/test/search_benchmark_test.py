@@ -64,7 +64,7 @@ def test_run_benchmark_compares_exact_and_hnsw_against_relevance_labels():
         def __init__(self):
             self.calls = []
 
-        def search(self, **kwargs):
+        def search_grouped(self, **kwargs):
             self.calls.append(kwargs)
             ids = ["doc-a", "doc-b"] if kwargs["exact"] else ["doc-a"]
             return [
@@ -96,3 +96,35 @@ def test_run_benchmark_compares_exact_and_hnsw_against_relevance_labels():
     assert any(not call["exact"] and call["hnsw_ef"] == 32
                for call in repository.calls)
     assert len(report["aggregate"]) == 4
+
+
+def test_run_benchmark_uses_grouped_results_for_document_level_metrics():
+    class Embedder:
+        def embed_query(self, query):
+            return [0.1, 0.2]
+
+    class Repository:
+        def search_grouped(self, **kwargs):
+            ids = ["doc-a", "doc-b"] if kwargs["exact"] else ["doc-a", "doc-b"]
+            return [
+                SimpleNamespace(payload={"document_id": document_id})
+                for document_id in ids
+            ]
+
+    report = run_benchmark(
+        Repository(),
+        {
+            settings.VEC_SENTENCE: Embedder(),
+            settings.VEC_W2V: Embedder(),
+        },
+        [BenchmarkQuery("pergunta", {"doc-a", "doc-b"})],
+        limit=2,
+        repeats=1,
+    )
+
+    sentence_exact = next(
+        row for row in report["per_query"]
+        if row["using"] == settings.VEC_SENTENCE and row["mode"] == "exact"
+    )
+    assert sentence_exact["recall_at_2"] == 1
+    assert sentence_exact["precision_at_2"] == 1

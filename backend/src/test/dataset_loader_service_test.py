@@ -41,10 +41,16 @@ def test_load_builds_documents_with_id_source_and_metadata(fake_hub):
 
     (document,) = list(make_loader().load())
 
-    assert document.id == "doc-9"
+    assert document.id == "row:0"
     assert document.content == "conteúdo"
     assert document.source == "org/dataset"
-    assert document.metadata == {"id": "doc-9", "url": "http://x", "score": 3.5}
+    assert document.metadata == {
+        "id": "doc-9",
+        "url": "http://x",
+        "score": 3.5,
+        "source_document_id": "doc-9",
+        "dataset_row_index": 0,
+    }
     assert "text" not in document.metadata
 
 
@@ -53,7 +59,23 @@ def test_load_falls_back_to_row_position_when_there_is_no_id(fake_hub):
 
     (document,) = list(make_loader().load())
 
-    assert document.id == "1"          # posição da linha no stream (a vazia conta)
+    assert document.id == "row:1"
+    assert document.metadata["source_document_id"] is None
+    assert document.metadata["dataset_row_index"] == 1
+
+
+def test_load_assigns_unique_internal_ids_when_source_ids_repeat(fake_hub):
+    fake_hub["rows"] = [
+        {"text": "primeiro documento", "id": "duplicado"},
+        {"text": "segundo documento", "id": "duplicado"},
+    ]
+
+    documents = list(make_loader().load())
+
+    assert [document.id for document in documents] == ["row:0", "row:1"]
+    assert [document.metadata["source_document_id"] for document in documents] == [
+        "duplicado", "duplicado"
+    ]
 
 
 def test_load_skips_empty_and_non_string_text(fake_hub):

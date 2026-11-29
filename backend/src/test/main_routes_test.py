@@ -9,6 +9,7 @@ os.environ.setdefault("QDRANT_URL", "http://127.0.0.1:6333")
 import pytest
 
 from src import main
+from src.services.llm.llm_services import LlmAnswer
 
 
 @pytest.fixture
@@ -148,7 +149,9 @@ def test_chat_forwards_search_options(client, monkeypatch):
     )
     retrieve = Mock(return_value=[point])
     build = Mock(return_value="prompt")
-    generate = Mock(return_value="resposta")
+    generate = Mock(return_value=LlmAnswer(
+        "resposta [document_id=doc-17]", 91, ["doc-17"]
+    ))
     monkeypatch.setattr(main.rag_service, "retrieve", retrieve)
     monkeypatch.setattr(main.prompt_builder_service, "build", build)
     monkeypatch.setattr(main.llm_service, "generate", generate)
@@ -169,8 +172,10 @@ def test_chat_forwards_search_options(client, monkeypatch):
         exact=False,
         hnsw_ef=64,
     )
-    generate.assert_called_once_with("prompt")
-    assert response.get_json()["message"] == "resposta"
+    generate.assert_called_once_with("prompt", allowed_citation_ids={"doc-17"})
+    assert response.get_json()["message"] == "resposta [document_id=doc-17]"
+    assert response.get_json()["confidence"] == 91
+    assert response.get_json()["origin"] == ["doc-17"]
     assert response.get_json()["sources"] == [{
         "citation_id": "doc-17",
         "document_id": "doc-17",
@@ -187,7 +192,9 @@ def test_chat_forwards_search_options(client, monkeypatch):
 
 
 def test_chat_defaults_to_sentence_and_hnsw(client, monkeypatch):
-    trace = SimpleNamespace(answer="resposta", sources=[])
+    trace = SimpleNamespace(
+        answer="resposta", confidence=0, origin=[], sources=[]
+    )
     chat = Mock(return_value=trace)
     monkeypatch.setattr(main.chat_service, "chat_with_trace", chat)
 
@@ -195,6 +202,8 @@ def test_chat_defaults_to_sentence_and_hnsw(client, monkeypatch):
 
     assert response.status_code == 200
     assert response.get_json()["sources"] == []
+    assert response.get_json()["confidence"] == 0
+    assert response.get_json()["origin"] == []
     chat.assert_called_once_with(
         "pergunta",
         using=main.settings.VEC_SENTENCE,

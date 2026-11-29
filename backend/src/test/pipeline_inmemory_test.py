@@ -123,12 +123,11 @@ def test_search_finds_the_matching_topic_with_each_vector_and_mode(pipeline, usi
     hits = repository.search(query, using=using, limit=3, exact=exact)
 
     assert hits
-    assert hits[0].payload["document_id"].startswith("astronomia")
+    assert hits[0].payload["source_document_id"].startswith("astronomia")
     assert hits[0].payload["source"] == "org/dataset"
 
 
-def test_rows_sharing_the_same_id_overwrite_each_other(pipeline, monkeypatch):
-    """Alerta: se o dataset repetir o campo 'id', os chunks colidem e só o último fica."""
+def test_rows_sharing_the_same_id_remain_distinct_documents(pipeline, monkeypatch):
     service, repository, _ = pipeline
     rows = [{"id": "repetido", "text": (text + " ") * 8} for text in TOPICS.values()]
     monkeypatch.setattr(f"{LOADER_MODULE}.load_dataset",
@@ -137,5 +136,11 @@ def test_rows_sharing_the_same_id_overwrite_each_other(pipeline, monkeypatch):
 
     result = service.ingest()
 
-    assert result["points_saved"] == 3                                   # 3 gravações...
-    assert repository.client.count(repository.collection_name).count == 1  # ...1 ponto
+    assert result["points_saved"] == 3
+    assert repository.client.count(repository.collection_name).count == 3
+    points, _ = repository.client.scroll(
+        repository.collection_name, limit=10, with_payload=True
+    )
+    assert {point.payload["document_id"] for point in points} == {
+        "row:0", "row:1", "row:2"
+    }

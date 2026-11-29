@@ -75,10 +75,18 @@ class DatasetLoaderService:
                 for key, value in row.items()
                 if key != self.text_column
             }
+            source_document_id = row.get("id")
+            source_document_id = (
+                str(source_document_id)
+                if source_document_id is not None and str(source_document_id).strip()
+                else None
+            )
+            metadata["source_document_id"] = source_document_id
+            metadata["dataset_row_index"] = idx
 
             documents_loaded += 1
             yield Document(
-                id=str(row.get("id") or idx),
+                id=f"row:{idx}",
                 content=content,
                 source=self.dataset_name,
                 metadata=metadata

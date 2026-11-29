@@ -27,6 +27,8 @@ def test_collect_samples_preserves_trace_and_uses_search_options():
         answer="resposta",
         contexts=["trecho de contexto"],
         sources=[{"document_id": "doc-1"}],
+        confidence=80,
+        origin=["doc-1"],
     )
     query = BenchmarkQuery(
         "pergunta",
@@ -66,6 +68,8 @@ def test_collect_samples_stops_when_no_context_is_retrieved():
         answer="resposta",
         contexts=[],
         sources=[],
+        confidence=0,
+        origin=[],
     )
 
     with pytest.raises(RuntimeError, match="não recuperou contexto"):
@@ -86,6 +90,8 @@ def test_collect_samples_does_not_pass_hnsw_ef_for_exact_search():
         answer="resposta",
         contexts=["trecho de contexto"],
         sources=[],
+        confidence=0,
+        origin=[],
     )
 
     collect_samples(

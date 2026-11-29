@@ -195,10 +195,10 @@ def run_benchmark(
                         "exact": exact,
                         "hnsw_ef": None if exact else hnsw_ef,
                     }
-                    repository.search(**search_options)
+                    repository.search_grouped(**search_options)
                     for _ in range(repeats):
                         started = time.perf_counter()
-                        points = repository.search(**search_options)
+                        points = repository.search_grouped(**search_options)
                         search_times.append((time.perf_counter() - started) * 1000)
 
                     retrieved_ids = document_ids(points, limit)

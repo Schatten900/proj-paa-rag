@@ -15,6 +15,7 @@ class QdrantRepository:
     # Realiza a criação de uma coleção com um ou mais vetores nomeados
     def create_collections(self, vector_sizes: dict[str, int]) -> bool:
         if self.client.collection_exists(self.collection_name):
+            self._ensure_document_id_index()
             return False
 
         self.client.create_collection(
@@ -31,9 +32,18 @@ class QdrantRepository:
                 for name, size in vector_sizes.items()
             },
         )
+        self._ensure_document_id_index()
 
         print("Criacao da colection foi realizada com sucesso!\n")
         return True
+
+    def _ensure_document_id_index(self) -> None:
+        self.client.create_payload_index(
+            collection_name=self.collection_name,
+            field_name="document_id",
+            field_schema=models.PayloadSchemaType.KEYWORD,
+            wait=True,
+        )
 
     # Realiza a verificao da colecao
     def collection_exists(self) -> bool:
@@ -71,6 +81,32 @@ class QdrantRepository:
             with_payload=with_payload,
         )
         return response.points
+
+    def search_grouped(
+        self,
+        query_vector,
+        using: str,
+        limit: int = 5,
+        exact: bool = False,
+        hnsw_ef: int | None = None,
+        group_by: str = "document_id",
+        with_payload: bool = True,
+    ) -> list[ScoredPoint]:
+        response = self.client.query_points_groups(
+            collection_name=self.collection_name,
+            group_by=group_by,
+            query=query_vector,
+            using=using,
+            limit=limit,
+            group_size=1,
+            search_params=models.SearchParams(exact=exact, hnsw_ef=hnsw_ef),
+            with_payload=with_payload,
+        )
+        return [
+            point
+            for group in response.groups
+            for point in group.hits
+        ]
 
     # Realiza o salvamento dos pontos no banco (um lote por chamada)
     def save(self, points: list[PointStruct]):

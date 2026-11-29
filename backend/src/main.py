@@ -180,6 +180,8 @@ def chat():
         return jsonify({
             "status": "ok",
             "message": result.answer,
+            "confidence": result.confidence,
+            "origin": result.origin,
             "sources": result.sources,
         }), 200
 

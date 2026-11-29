@@ -66,7 +66,10 @@ Se um modelo de embedding não conseguir gerar um vetor para determinado chunk, 
 2. `ChatService` pede ao `RagService` os documentos relacionados.
 3. `RagService` gera um embedding para a pergunta e usa `QdrantRepository.search()` para recuperar os pontos mais similares.
 4. Os textos dos pontos formam o contexto. `PromptBuilderService` combina esse contexto com a pergunta e as instruções de resposta.
-5. `LlmService` envia o prompt ao endpoint `/api/generate` do Ollama e devolve a resposta ao backend.
+5. `LlmService` pede ao Ollama uma resposta JSON com `message`, `confidence` e `origin`; valida o formato e rejeita citações a documentos que não foram recuperados.
+6. `/chat` devolve a resposta validada e as fontes usadas. `confidence` é uma estimativa declarada pela própria LLM, não uma probabilidade calibrada.
+
+Cada registro do dataset recebe um `document_id` interno (`row:<posição no stream>`), que mantém documentos distintos mesmo quando a coluna original `id` se repete. O ID original, quando existe, fica em `source_document_id`; `dataset_row_index` registra a posição. Para benchmark, use o `document_id` interno presente no payload do Qdrant. Ao mudar essa regra em uma coleção previamente indexada, reindexe em uma coleção limpa: o `upsert` não remove pontos antigos com IDs diferentes.
 
 ### Instâncias dos serviços
 
@@ -200,6 +203,8 @@ O formato de resposta do chat é:
 {
 	"status": "ok",
 	"message": "Resposta gerada pelo modelo",
+	"confidence": 91,
+	"origin": ["document-123"],
 	"sources": [
 		{
 			"citation_id": "document-123",
@@ -217,7 +222,7 @@ O formato de resposta do chat é:
 
 O campo `message` é obrigatório. Para uma busca Word2Vec, o modelo precisa ter sido treinado e o índice deve conter o vetor `w2v_avg`; a primeira consulta a uma coleção vazia tenta iniciar a ingestão automaticamente.
 
-`sources` lista os chunks efetivamente usados como contexto, com identificadores do documento e do ponto Qdrant, origem e score. `ChatService.chat_with_trace()` preserva pergunta, contextos, resposta e fontes; `ChatTrace.to_ragas_record(reference=...)` converte o rastro para o formato de entrada do RAGAS.
+`sources` lista os chunks efetivamente usados como contexto, com identificadores do documento e do ponto Qdrant, origem e score. `origin` deve corresponder aos `document_id` citados no texto da resposta. `ChatService.chat_with_trace()` preserva pergunta, contextos, resposta e fontes; `ChatTrace.to_ragas_record(reference=...)` converte o rastro para o formato de entrada do RAGAS.
 
 ### Comparar os métodos de busca
 
@@ -244,7 +249,7 @@ O resultado do treinamento informa `bytes_loaded`; o da indexação, `bytes_inde
 
 Há oito perguntas candidatas em [evaluation_queries.template.jsonl](./backend/src/evaluation_queries.template.jsonl), cobrindo astronomia, biologia, clima e química. São apenas sementes: substitua ou remova qualquer pergunta que não possa ser respondida a partir do corpus efetivamente indexado.
 
-Copie o template e preencha, manualmente, `relevant_document_ids` com IDs existentes no payload do Qdrant e `reference` com uma resposta curta sustentada por esses documentos:
+Copie o template e preencha, manualmente, `relevant_document_ids` com os valores de `document_id` existentes no payload do Qdrant (por exemplo, `row:123`) e `reference` com uma resposta curta sustentada por esses documentos. `source_document_id`, se fornecido pelo dataset, é apenas metadado de origem e não substitui esse ID interno:
 
 ```
 cp backend/src/evaluation_queries.template.jsonl backend/src/evaluation_queries.jsonl
@@ -271,7 +276,7 @@ docker compose exec backend python -m src.search_benchmark \
 docker cp backend-rag:/tmp/search_benchmark.json ./search_benchmark.json
 ```
 
-O benchmark compara `sentence` e `w2v_avg`, cada um com busca exata por cosseno e com HNSW. O relatório JSON inclui precisão, recall e MRR por documento, latência mediana e p95 do Qdrant, latência de embedding e recall do HNSW em relação ao resultado exato. Há uma busca de aquecimento antes das repetições; o tempo de embedding é reportado separadamente do tempo da busca. As notas de complexidade também são registradas no relatório.
+O benchmark compara `sentence` e `w2v_avg`, cada um com busca exata por cosseno e com HNSW. A busca agrupa os pontos por `document_id` e avalia no máximo um chunk por documento, para que documentos com muitos chunks não ocupem todas as posições. A coleção recebe um índice de payload `KEYWORD` em `document_id` para suportar o agrupamento no Qdrant servidor. O relatório JSON inclui precisão, recall e MRR por documento, latência mediana e p95 do Qdrant, latência de embedding e recall do HNSW em relação ao resultado exato. Há uma busca de aquecimento antes das repetições; o tempo de embedding é reportado separadamente do tempo da busca. As notas de complexidade também são registradas no relatório.
 
 Para uma comparação justa, use a mesma coleção/snapshot e os mesmos rótulos nos quatro modos; registre também o hardware e o tamanho do índice. Se avaliar limites de ingestão diferentes, use uma coleção separada por tamanho para não misturar os pontos persistidos. Esse benchmark avalia recuperação, não substitui a avaliação da resposta da LLM por RAGAS.
 

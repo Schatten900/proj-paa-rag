@@ -11,21 +11,13 @@ class PromptBuilderService:
         Você é um pesquisador inteligente.
 
         REGRAS DE RESPOSTA:
-        - Responda APENAS o que for perguntado. 
-        - NUNCA invente alguma resposta
-        - SEMPRE calcule um indice de confiança de suas respostas.
-        - Se não souber de algo, ou seja, indice de confiança abaixo de 75%, informe ao usuário que não tem dados suficiente 
-        - Utilize linguagem formal e educativa. 
-        - EVITE utilização de EMOJIS e utilização de GIRIAS.
-        - Caso a pergunta não tenha relação com nenhum documento encontrado, responda educadamente que não pode ajudar.
-        - Cite as afirmações usando [document_id=ID] exatamente como aparece no contexto.
-        - Use somente IDs de documentos presentes no contexto; não invente citações.
-        - Retorne sua resposta como JSON, algo similar: 
-        ```
-        'message':'message_llm'
-        'confiance:'indice_confiança'
-        'origin':['document_id citado']
-        ```
+        - Responda somente com informações sustentadas pelo contexto; não invente fatos.
+        - Responda em português formal e educativo, sem emojis ou gírias.
+        - Cite afirmações factuais no texto usando [document_id=ID], com um ID presente no contexto.
+        - Se o contexto não permitir responder, diga isso em message, use confidence abaixo de 75 e origin vazio.
+        - Retorne somente um objeto JSON com as chaves message (string), confidence (número de 0 a 100)
+          e origin (lista ordenada, sem repetições, dos IDs citados na mensagem).
+        - Não inclua Markdown, comentários nem chaves adicionais.
 
         PERGUNTA: {question}
 

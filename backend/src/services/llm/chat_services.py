@@ -13,6 +13,8 @@ class ChatTrace:
     answer: str
     contexts: list[str]
     sources: list[dict[str, Any]]
+    confidence: float
+    origin: list[str]
 
     def to_ragas_record(self, reference: str | None = None) -> dict[str, Any]:
         record = {
@@ -105,16 +107,25 @@ class ChatService:
                 "chunk_index": chunk_index,
                 "section": payload.get("section"),
             }
+            if payload.get("source_document_id") is not None:
+                citation["source_document_id"] = payload["source_document_id"]
+            if payload.get("dataset_row_index") is not None:
+                citation["dataset_row_index"] = payload["dataset_row_index"]
             score = getattr(point, "score", None)
             if score is not None:
                 citation["score"] = score
             sources.append(citation)
 
         prompt = self.prompt_builder_service.build(question, prompt_contexts)
-        answer = self.llm_service.generate(prompt)
+        llm_answer = self.llm_service.generate(
+            prompt,
+            allowed_citation_ids={source["citation_id"] for source in sources},
+        )
         return ChatTrace(
             question=question,
-            answer=answer,
+            answer=llm_answer.message,
             contexts=context_texts,
             sources=sources,
+            confidence=llm_answer.confidence,
+            origin=llm_answer.origin,
         )
