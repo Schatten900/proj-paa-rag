@@ -16,7 +16,7 @@ class ChatService:
         self.llm_service = llm_service
 
 
-    def chat(self,question):
+    def chat(self, question):
 
         print("Iniciando a conversa")
 
@@ -24,19 +24,36 @@ class ChatService:
 
         documents = self.rag_service.retrieve(question)
 
-        # Converte para texto os documentos encontrados  
-        context_texts = [
-            text
-            for point in documents
-            if point.payload
-            and (text := point.payload.get("content") or point.payload.get("text"))
-        ]
+        context_texts = []
+        sources = []
+        seen_sources = set()
+        for point in documents:
+            payload = point.payload or {}
+            text = payload.get("content") or payload.get("text")
+            if not text:
+                continue
+
+            context_texts.append(text)
+            source = payload.get("source") or payload.get("document_id")
+            section = payload.get("section") or None
+            source_key = (source, section)
+            if source and source_key not in seen_sources:
+                sources.append({
+                    "document": source,
+                    "section": section,
+                    "retrieval_score": point.score,
+                })
+                seen_sources.add(source_key)
 
         print(f"documentos gerados: {context_texts}")
 
         # Cria o prompt da mensagem 
         prompt = self.prompt_builder_service.build(question, context_texts)
 
-        # Faz a chamada ao llm
-        return self.llm_service.generate(prompt)
+        answer = self.llm_service.generate(prompt).strip()
+        return {
+            "answer": answer,
+            "confidence": None,
+            "sources": sources,
+        }
         

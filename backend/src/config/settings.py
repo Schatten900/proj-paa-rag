@@ -34,5 +34,7 @@ class Settings:
         "nomic-embed-text"
     )
 
+    OLLAMA_NUM_PREDICT = int(os.getenv("OLLAMA_NUM_PREDICT", "500"))
+
 
 settings = Settings()

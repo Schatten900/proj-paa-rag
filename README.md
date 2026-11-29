@@ -106,13 +106,16 @@ Na raiz do repositório:
 docker compose up --build
 ```
 
-O Compose inicia três serviços:
+O Compose inicia a interface e os serviços de backend:
 
 | Serviço | Endereço local | Função |
 | --- | --- | --- |
+| Frontend | `http://localhost:7860` | Interface Gradio do chatbot |
 | Backend | `http://localhost:5000` | API Flask |
 | Ollama | `http://localhost:11434` | Embeddings e geração de texto |
 | Qdrant | `http://localhost:6333` | Banco vetorial HTTP; gRPC em `localhost:6334` |
+
+A interface acessa o backend pela rede interna do Compose (`http://backend:5000`).
 
 O backend aguarda os healthchecks do Ollama e do Qdrant. O container do Ollama baixa `qwen2.5:3b` e `nomic-embed-text` quando eles ainda não existem. Os modelos e os dados do Qdrant ficam nos volumes `bot_ollama_data` e `bot_qdrant_data`.
 
@@ -169,5 +172,5 @@ As dependências Python estão em `backend/src/requirements.txt`. O projeto usa 
 - **A implementar:** carregamento do dataset em `DatasetLoaderService.load()`, conversão em `MarkdownService.convert()` e chunking em `SpliterService.create_chunks()`.
 - **Persistência a completar:** gerar `PointStruct` por chunk com ID, vetor e payload, e garantir que a coleção seja criada com a dimensão correta antes do `upsert`.
 - **Ingestão a validar:** atualmente `read_markdown()` retorna embeddings, mas `QdrantRepository.save()` espera pontos Qdrant; essa transformação precisa ser feita na camada de ingestão.
-- **Frontend:** ainda não implementado; a interação disponível está planejada pela API HTTP.
+- **Frontend:** interface Gradio disponível em `http://localhost:7860`, consumindo a API HTTP do backend.
 - **Qualidade da resposta:** o prompt pede uma resposta em JSON, mas o formato ainda precisa ser validado e aplicado de forma consistente na chamada ao modelo.

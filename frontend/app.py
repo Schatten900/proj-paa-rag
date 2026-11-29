@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from typing import Any
 
 import gradio as gr
@@ -22,106 +21,43 @@ GRADIO_SHARE = os.getenv("GRADIO_SHARE", "false").lower() == "true"
 
 APP_TITLE = "Chatbot RAG — Projeto PAA"
 APP_DESCRIPTION = (
-    "Interface de suporte para o chatbot RAG do projeto. "
-    "Envie perguntas, ingira documentos e visualize confiança/origem quando disponíveis."
+    "Interface de chat para consultar documentos e selecionar a estratégia de busca."
 )
+SEARCH_TYPES = [
+    ("Similaridade de cosseno", "cosine_similarity"),
+    ("Word2Vec Average", "word2vec_average"),
+    ("Sentence Embeddings", "sentence_embeddings"),
+    ("HNSW Search", "hnsw_search"),
+]
 
 
 class BackendError(RuntimeError):
     """Erro de comunicação com o backend."""
 
 
-def _extract_json_candidate(text: str) -> str | None:
-    """Extrai um possível JSON de uma string (cerca markdown ou objeto solto)."""
-    if not text:
-        return None
+def format_assistant_message(data: dict[str, Any]) -> str:
+    answer = str(data.get("answer") or "(resposta vazia)").strip()
+    details = []
 
-    fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, flags=re.DOTALL | re.IGNORECASE)
-    if fenced:
-        return fenced.group(1).strip()
+    confidence = data.get("confidence")
+    if confidence is not None:
+        details.append(f"**Confiança informada:** {confidence}")
 
-    stripped = text.strip()
-    if stripped.startswith("{") and stripped.endswith("}"):
-        return stripped
+    sources = data.get("sources") or []
+    if sources:
+        details.append("**Documentos consultados:**")
+        for source in sources:
+            document = source.get("document") or "Documento sem identificação"
+            section = source.get("section")
+            citation = f"- {document}"
+            if section:
+                citation += f" (seção: {section})"
+            score = source.get("retrieval_score")
+            if score is not None:
+                citation += f" · relevância da busca: {score:.2f}"
+            details.append(citation)
 
-    # Tenta capturar o primeiro objeto JSON em texto misto.
-    match = re.search(r"\{.*\}", text, flags=re.DOTALL)
-    if match:
-        return match.group(0).strip()
-    return None
-
-
-def _normalize_confidence(value: Any) -> str | None:
-    if value is None:
-        return None
-    if isinstance(value, (int, float)):
-        return f"{value}%"
-    text = str(value).strip()
-    return text or None
-
-
-def parse_assistant_payload(payload: Any) -> dict[str, str | None]:
-    """Normaliza a resposta do backend em {message, confiance, origin}.
-
-    Aceita dict, string JSON, JSON dentro de markdown, ou texto puro.
-    Nunca levanta exceção para formato inesperado.
-    """
-    message: str | None = None
-    confiance: str | None = None
-    origin: str | None = None
-
-    try:
-        if isinstance(payload, dict):
-            message = payload.get("message") or payload.get("response") or payload.get("text")
-            confiance = payload.get("confiance") or payload.get("confidence")
-            origin = payload.get("origin") or payload.get("source") or payload.get("origem")
-            if message is None:
-                message = json.dumps(payload, ensure_ascii=False, indent=2)
-        elif isinstance(payload, str):
-            candidate = _extract_json_candidate(payload)
-            if candidate:
-                try:
-                    parsed = json.loads(candidate)
-                    return parse_assistant_payload(parsed)
-                except json.JSONDecodeError:
-                    pass
-                # Fallback defensivo: alguns LLMs retornam dict-like com aspas simples.
-                try:
-                    import ast
-
-                    parsed = ast.literal_eval(candidate)
-                    if isinstance(parsed, dict):
-                        return parse_assistant_payload(parsed)
-                except Exception:
-                    pass
-            message = payload.strip()
-        elif payload is None:
-            message = ""
-        else:
-            message = str(payload)
-    except Exception:
-        message = str(payload)
-
-    message = (message or "").strip()
-    origin_text = str(origin).strip() if origin is not None else None
-    return {
-        "message": message,
-        "confiance": _normalize_confidence(confiance),
-        "origin": origin_text or None,
-    }
-
-
-def format_assistant_message(payload: Any) -> str:
-    parsed = parse_assistant_payload(payload)
-    message = parsed["message"] or "(resposta vazia)"
-    details: list[str] = []
-    if parsed["confiance"]:
-        details.append(f"**Confiança:** {parsed['confiance']}")
-    if parsed["origin"]:
-        details.append(f"**Origem:** {parsed['origin']}")
-    if details:
-        return message + "\n\n---\n" + "  \n".join(details)
-    return message
+    return answer + ("\n\n---\n" + "\n".join(details) if details else "")
 
 
 def _request_json(method: str, path: str, **kwargs: Any) -> dict[str, Any]:
@@ -160,33 +96,60 @@ def _request_json(method: str, path: str, **kwargs: Any) -> dict[str, Any]:
 
 def ingest_documents() -> str:
     data = _request_json("POST", "/ingest")
-    status = data.get("status", "ok")
     message = data.get("message", "Ingestão concluída.")
-    extra = {k: v for k, v in data.items() if k not in {"status", "message"}}
-    details = f"\n\nDetalhes: `{json.dumps(extra, ensure_ascii=False)}`" if extra else ""
-    return f"✅ **{status}** — {message}{details}"
+
+    documents_processed = data.get("documents_processed")
+    points_saved = data.get("points_saved")
+    details = []
+    if documents_processed is not None:
+        details.append(f"- Documentos processados: **{documents_processed}**")
+    if points_saved is not None:
+        details.append(f"- Chunks/embeddings salvos: **{points_saved}**")
+
+    extra = {
+        k: v
+        for k, v in data.items()
+        if k not in {"status", "message", "documents_processed", "points_saved"}
+    }
+    if extra:
+        details.append(f"- Detalhes adicionais: `{json.dumps(extra, ensure_ascii=False)}`")
+
+    details_text = "\n".join(details)
+    return f"✅ **Ingestão concluída** — {message}" + (
+        f"\n\n{details_text}" if details_text else ""
+    )
 
 
-def chat_with_backend(user_message: str, history: list[dict[str, str]] | None) -> tuple[list[dict[str, str]], str]:
+def chat_with_backend(
+    user_message: str,
+    history: list[dict[str, str]] | None,
+    search_type: str,
+) -> tuple[str, str]:
     del history  # O Gradio mantém o estado; não precisamos reenviar histórico ao backend atual.
     clean_message = (user_message or "").strip()
     if not clean_message:
         raise BackendError("Digite uma pergunta antes de enviar.")
 
-    data = _request_json("POST", "/chat", json={"message": clean_message})
-    assistant_payload = data.get("message", data)
-    assistant_text = format_assistant_message(assistant_payload)
+    data = _request_json(
+        "POST",
+        "/chat",
+        json={"message": clean_message, "search_type": search_type},
+    )
+    assistant_text = format_assistant_message(data)
     return assistant_text, "✅ Resposta recebida."
 
 
-def handle_ingest() -> str:
+def handle_ingest():
+    yield "⏳ **Ingerindo documentos…** Isso pode levar alguns minutos.", gr.Button(interactive=False)
+
     try:
-        return ingest_documents()
+        result = ingest_documents()
+        yield result, gr.Button(interactive=True)
     except Exception as exc:
-        return f"❌ {exc}"
+        yield f"❌ **Falha na ingestão:** {exc}", gr.Button(interactive=True)
 
 
-def handle_submit(user_message: str, history: list[dict[str, str]] | None):
+def handle_submit(user_message: str, history: list[dict[str, str]] | None, search_type: str):
     history = list(history or [])
     clean_message = (user_message or "").strip()
     if not clean_message:
@@ -194,7 +157,7 @@ def handle_submit(user_message: str, history: list[dict[str, str]] | None):
 
     history.append({"role": "user", "content": clean_message})
     try:
-        assistant_text, status = chat_with_backend(clean_message, history)
+        assistant_text, status = chat_with_backend(clean_message, history, search_type)
         history.append({"role": "assistant", "content": assistant_text})
         return history, "", status
     except Exception as exc:
@@ -224,6 +187,11 @@ def build_demo() -> gr.Blocks:
             max_lines=6,
             autofocus=True,
         )
+        search_type = gr.Dropdown(
+            choices=SEARCH_TYPES,
+            value="cosine_similarity",
+            label="Tipo de busca",
+        )
 
         with gr.Row():
             send_btn = gr.Button("Enviar", variant="primary")
@@ -232,12 +200,12 @@ def build_demo() -> gr.Blocks:
 
         status = gr.Markdown("Pronto.")
 
-        submit_inputs = [msg, chatbot]
+        submit_inputs = [msg, chatbot, search_type]
         submit_outputs = [chatbot, msg, status]
 
         msg.submit(handle_submit, inputs=submit_inputs, outputs=submit_outputs)
         send_btn.click(handle_submit, inputs=submit_inputs, outputs=submit_outputs)
-        ingest_btn.click(handle_ingest, outputs=status)
+        ingest_btn.click(handle_ingest, outputs=[status, ingest_btn])
         clear_btn.click(clear_chat, outputs=[chatbot, msg, status])
 
     return demo

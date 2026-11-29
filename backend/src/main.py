@@ -109,7 +109,7 @@ def chat():
 
         return jsonify({
             "status": "ok",
-            "message": response
+            **response,
         }), 200
 
 

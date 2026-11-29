@@ -15,7 +15,7 @@ class LlmService:
             "stream": False,
             "options": {
                 "temperature": 0.4,
-                "num_predict": 60,
+                "num_predict": settings.OLLAMA_NUM_PREDICT,
             }
         }
 

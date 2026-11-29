@@ -8,7 +8,8 @@ Fornecer uma tela de chat para:
 
 - enviar perguntas ao endpoint `POST /chat`;
 - acionar a ingestão de documentos pelo endpoint `POST /ingest`;
-- visualizar a resposta do assistente com **confiança** e **origem** quando o backend retornar esses campos;
+- escolher o tipo de busca vetorial enviado ao backend;
+- visualizar a resposta e as fontes retornadas pelo backend;
 - limpar o histórico da conversa na sessão.
 
 ## Arquitetura de integração
@@ -79,30 +80,40 @@ Request:
 
 ```json
 {
-  "message": "Qual é o assunto dos documentos?"
+  "message": "Qual é o assunto dos documentos?",
+  "search_type": "cosine_similarity"
 }
 ```
 
-Response esperada:
+Valores aceitos em `search_type` pela interface:
+
+| Rótulo | ID enviado |
+|---|---|
+| Similaridade de cosseno | `cosine_similarity` |
+| Word2Vec Average | `word2vec_average` |
+| Sentence Embeddings | `sentence_embeddings` |
+| HNSW Search | `hnsw_search` |
+
+O frontend sempre envia `search_type`; o backend atual pode ignorar o campo até que a implementação correspondente seja integrada.
+
+Formato de resposta esperado pelo frontend:
 
 ```json
 {
   "status": "ok",
-  "message": "..."
+  "answer": "Resposta em linguagem natural.",
+  "confidence": null,
+  "sources": [
+    {
+      "document": "documento.txt",
+      "section": "Seção consultada",
+      "retrieval_score": 0.84
+    }
+  ]
 }
 ```
 
-O campo `message` pode conter texto puro ou um JSON em string com campos como:
-
-```json
-{
-  "message": "Resposta...",
-  "confiance": "85%",
-  "origin": "documento.txt"
-}
-```
-
-A UI faz parse defensivo: se o formato vier diferente, exibe o conteúdo bruto sem quebrar.
+O score de recuperação é exibido como relevância da busca, não como probabilidade de a resposta estar correta.
 
 ### `POST /ingest`
 
