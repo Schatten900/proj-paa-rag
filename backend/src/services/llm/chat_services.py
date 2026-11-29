@@ -1,3 +1,4 @@
+from ...config.settings import settings
 from .llm_services import LlmService
 from .prompt_builder import PromptBuilderService
 from ..rag.rag_services import RagService
@@ -16,13 +17,26 @@ class ChatService:
         self.llm_service = llm_service
 
 
-    def chat(self,question):
+    def chat(
+        self,
+        question: str,
+        using: str = settings.VEC_SENTENCE,
+        limit: int = 3,
+        exact: bool = False,
+        hnsw_ef: int | None = None,
+    ):
 
         print("Iniciando a conversa")
 
         # Busca pelo banco vetorial dados proximos da pergunta
 
-        documents = self.rag_service.retrieve(question)
+        documents = self.rag_service.retrieve(
+            question,
+            using=using,
+            limit=limit,
+            exact=exact,
+            hnsw_ef=hnsw_ef,
+        )
 
         # Converte para texto os documentos encontrados  
         context_texts = [

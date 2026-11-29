@@ -138,13 +138,44 @@ def ingest_status():
 @app.post("/chat")
 def chat():
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "o corpo deve ser um objeto JSON"}), 400
+
         question = data.get("message")
 
-        if not question:
+        if not isinstance(question, str) or not question.strip():
             return jsonify({"error":"mensagem é necessária"}),400
 
-        response = chat_service.chat(question)
+        using = data.get("using", settings.VEC_SENTENCE)
+        if not isinstance(using, str) or using not in embedders:
+            return jsonify({
+                "error": f"'using' deve ser um de: {', '.join(embedders)}"
+            }), 400
+
+        exact = data.get("exact", False)
+        if type(exact) is not bool:
+            return jsonify({"error": "'exact' deve ser booleano"}), 400
+
+        limit = data.get("limit", 3)
+        if type(limit) is not int or limit < 1:
+            return jsonify({"error": "'limit' deve ser um inteiro positivo"}), 400
+
+        hnsw_ef = data.get("hnsw_ef")
+        if hnsw_ef is not None and (type(hnsw_ef) is not int or hnsw_ef < 1):
+            return jsonify({"error": "'hnsw_ef' deve ser um inteiro positivo"}), 400
+        if exact and hnsw_ef is not None:
+            return jsonify({
+                "error": "'hnsw_ef' só pode ser usado com 'exact': false"
+            }), 400
+
+        response = chat_service.chat(
+            question,
+            using=using,
+            limit=limit,
+            exact=exact,
+            hnsw_ef=hnsw_ef,
+        )
 
         return jsonify({
             "status": "ok",

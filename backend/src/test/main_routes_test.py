@@ -1,4 +1,5 @@
 import os
+from unittest.mock import Mock
 
 # Evita depender do host "qdrant" (só existe dentro do Docker). O QdrantClient não
 # conecta no import; no máximo avisa que não conseguiu checar a versão do servidor.
@@ -129,3 +130,65 @@ def test_ingest_status_merges_job_state_and_progress(client, monkeypatch):
     assert body["status"] == "running"
     assert body["job"] == "index"
     assert body["progress"] == {"chunks_per_s": 4.2}
+
+
+def test_chat_forwards_search_options(client, monkeypatch):
+    retrieve = Mock(return_value=[])
+    build = Mock(return_value="prompt")
+    generate = Mock(return_value="resposta")
+    monkeypatch.setattr(main.rag_service, "retrieve", retrieve)
+    monkeypatch.setattr(main.prompt_builder_service, "build", build)
+    monkeypatch.setattr(main.llm_service, "generate", generate)
+
+    response = client.post("/chat", json={
+        "message": "pergunta",
+        "using": "w2v_avg",
+        "limit": 7,
+        "exact": False,
+        "hnsw_ef": 64,
+    })
+
+    assert response.status_code == 200
+    retrieve.assert_called_once_with(
+        "pergunta",
+        using="w2v_avg",
+        limit=7,
+        exact=False,
+        hnsw_ef=64,
+    )
+    generate.assert_called_once_with("prompt")
+
+
+def test_chat_defaults_to_sentence_and_hnsw(client, monkeypatch):
+    chat = Mock(return_value="resposta")
+    monkeypatch.setattr(main.chat_service, "chat", chat)
+
+    response = client.post("/chat", json={"message": "pergunta"})
+
+    assert response.status_code == 200
+    chat.assert_called_once_with(
+        "pergunta",
+        using=main.settings.VEC_SENTENCE,
+        limit=3,
+        exact=False,
+        hnsw_ef=None,
+    )
+
+
+@pytest.mark.parametrize("options", [
+    {"using": "desconhecido"},
+    {"exact": "true"},
+    {"limit": 0},
+    {"hnsw_ef": -1},
+    {"hnsw_ef": 1.5},
+    {"exact": True, "hnsw_ef": 64},
+])
+def test_chat_rejects_invalid_search_options(client, monkeypatch, options):
+    chat = Mock()
+    monkeypatch.setattr(main.chat_service, "chat", chat)
+
+    response = client.post("/chat", json={"message": "pergunta", **options})
+
+    assert response.status_code == 400
+    assert "error" in response.get_json()
+    chat.assert_not_called()

@@ -25,6 +25,8 @@ class RagService:
         query: str,
         using: str = settings.VEC_SENTENCE,
         limit: int = 3,
+        exact: bool = False,
+        hnsw_ef: int | None = None,
     ):
         embedder = self.embedders.get(using)
         if embedder is None:
@@ -43,4 +45,6 @@ class RagService:
             query_vector=query_vector,
             using=using,
             limit=limit,
+            exact=exact,
+            hnsw_ef=hnsw_ef,
         )

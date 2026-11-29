@@ -37,19 +37,28 @@ def test_retrieve_defaults_to_sentence_query_embedding():
         query_vector=[0.1, 0.2],
         using=settings.VEC_SENTENCE,
         limit=3,
+        exact=False,
+        hnsw_ef=None,
     )
 
 
 def test_retrieve_uses_embedder_for_selected_named_vector():
     service, _, word2vec_embedder, repository = make_service()
 
-    service.retrieve("pergunta", using=settings.VEC_W2V, limit=5)
+    service.retrieve(
+        "pergunta",
+        using=settings.VEC_W2V,
+        limit=5,
+        hnsw_ef=64,
+    )
 
     word2vec_embedder.embed_query.assert_called_once_with("pergunta")
     repository.search.assert_called_once_with(
         query_vector=[0.3, 0.4],
         using=settings.VEC_W2V,
         limit=5,
+        exact=False,
+        hnsw_ef=64,
     )
 
 
