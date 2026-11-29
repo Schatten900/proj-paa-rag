@@ -138,6 +138,16 @@ curl -X POST http://localhost:5000/chat \
 	-d '{"message":"Qual é o assunto dos documentos?"}'
 ```
 
+Opcionalmente, é possível escolher o vetor e o modo de busca:
+
+```
+curl -X POST http://localhost:5000/chat \
+	-H 'Content-Type: application/json' \
+	-d '{"message":"Qual é o assunto dos documentos?","using":"w2v_avg","exact":false,"hnsw_ef":64,"limit":5}'
+```
+
+`using` aceita `sentence` (padrão) ou `w2v_avg`; `exact` seleciona a busca exata por cosseno (padrão: `false`, HNSW aproximada); `hnsw_ef` ajusta a busca HNSW e só pode ser usado com `exact: false`; `limit` define o máximo de resultados (padrão: `3`). Os valores `limit` e `hnsw_ef`, quando informados, devem ser inteiros positivos.
+
 O formato de resposta do chat é:
 
 ```
@@ -147,7 +157,7 @@ O formato de resposta do chat é:
 }
 ```
 
-O formato descreve o contrato da rota. No estado atual, a ingestão pode retornar HTTP 500 porque o carregador ainda não retorna documentos; o chat também depende de uma coleção preenchida com payloads contendo `text`.
+O campo `message` é obrigatório. Para uma busca Word2Vec, o modelo precisa ter sido treinado e o índice deve conter o vetor `w2v_avg`; a primeira consulta a uma coleção vazia tenta iniciar a ingestão automaticamente.
 
 ## Configuração
 
