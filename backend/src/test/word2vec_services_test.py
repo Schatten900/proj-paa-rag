@@ -37,6 +37,17 @@ def test_train_saves_the_model_and_keeps_vectors_in_memory(service, model_path):
     assert "gato" in service.kv.key_to_index
 
 
+def test_train_can_keep_rare_words_for_a_small_local_corpus(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "W2V_DIM", 8)
+    monkeypatch.setattr(settings, "W2V_MIN_COUNT", 1)
+    monkeypatch.setattr(settings, "W2V_MODEL_PATH", str(tmp_path / "small.kv"))
+    service = Word2VecService()
+
+    service.train([["palavra_rara", "outra", "terceira"]])
+
+    assert "palavra_rara" in service.kv.key_to_index
+
+
 def test_mean_vector_has_the_configured_dimension(service):
     vector = service.embed_query("gato come peixe")
 

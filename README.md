@@ -11,7 +11,7 @@ Chatbot baseado em uma LLM executada localmente com Ollama. A arquitetura usa RA
 	</tr>
 	<tr>
 		<td><strong>Qdrant</strong><br>Armazena os vetores dos chunks e permite recuperar os mais similares à pergunta.</td>
-		<td><strong>Dataset Hugging Face</strong><br>Origem planejada dos documentos; o carregador está preparado como serviço, mas ainda sem implementação.</td>
+		<td><strong>Dataset Hugging Face</strong><br>Origem configurável dos documentos, lidos em streaming com limites por quantidade e bytes.</td>
 	</tr>
 </table>
 
@@ -51,10 +51,10 @@ flowchart LR
 
 1. `DatasetLoaderService.load()` carrega registros do dataset escolhido no Hugging Face.
 2. `MarkdownService.convert()` transforma cada registro em conteúdo Markdown. A gravação e leitura de arquivos também podem ser feitas por `save()` e `read()` quando necessário.
-3. `SpliterService.create_chunks()` divide o Markdown em trechos menores. O tamanho, a sobreposição e a preservação de metadados devem ser definidos nessa etapa.
-4. `EmbeddingService.embed_chunk()` envia cada trecho para o endpoint `/api/embed` do Ollama e obtém seu vetor.
-5. A ingestão monta pontos Qdrant com identificador, vetor e payload. O payload deve preservar pelo menos o texto, por exemplo `{"text": "...", "source": "...", "chunk_index": 0}`.
-6. `QdrantRepository` cria a coleção e faz `upsert` dos pontos. A coleção configurada é `knowledge_base`, com distância cosseno.
+3. `SpliterService.create_chunks()` divide o Markdown em chunks de até 1.000 caracteres, com sobreposição configurada de 100 caracteres e metadados de origem/seção.
+4. `SpliterService.read_markdown()` gera os vetores nomeados `sentence` (Ollama, lotes de 32 chunks) e `w2v_avg` (média dos vetores Word2Vec).
+5. A ingestão monta um ponto Qdrant por chunk, com ID determinístico, vetores disponíveis e payload contendo texto e metadados.
+6. `QdrantRepository` cria a coleção e faz `upsert` em lotes; a busca usa cosseno exato ou HNSW.
 
 O registro original, o texto convertido, o chunk e seu vetor são conceitos diferentes. O Qdrant deve receber um ponto por chunk, não apenas uma lista de números; o texto e a origem ficam no payload para serem usados na resposta.
 
@@ -113,10 +113,54 @@ O Compose inicia três serviços:
 | Serviço | Endereço local | Função |
 | --- | --- | --- |
 | Backend | `http://localhost:5000` | API Flask |
-| Ollama | `http://localhost:11434` | Embeddings e geração de texto |
+| Ollama | `http://localhost:11435` | Embeddings e geração de texto |
 | Qdrant | `http://localhost:6333` | Banco vetorial HTTP; gRPC em `localhost:6334` |
 
 O backend aguarda os healthchecks do Ollama e do Qdrant. O container do Ollama baixa `qwen2.5:3b` e `nomic-embed-text` quando eles ainda não existem. Os modelos e os dados do Qdrant ficam nos volumes `bot_ollama_data` e `bot_qdrant_data`.
+
+### Execução local rápida (demonstração)
+
+Para demonstrar a API em uma máquina modesta, use o override local. Ele limita a ingestão a 20 documentos ou 1 MiB, usa `qwen2.5:0.5b`, cria a coleção independente `knowledge_base_local` e reduz o custo de construção do índice HNSW. O `W2V_MIN_COUNT=1` evita descartar palavras raras nesse corpus pequeno; o modelo Word2Vec local é salvo em arquivo separado.
+
+Esta configuração é um alvo para rodar uma demonstração em menos de uma hora, não uma garantia: na primeira execução, Docker, Hugging Face e Ollama ainda precisam baixar dependências/modelos, e a rede pode ultrapassar esse prazo. Nas execuções seguintes, os volumes preservam os modelos baixados. A amostra pequena e o modelo reduzido **não servem para comprovar o requisito de 10 GB nem para a comparação final**.
+
+Na raiz do repositório, inicie os serviços:
+
+```
+docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.local.yml ps
+curl -s http://localhost:5000/dataset/inspect | python -m json.tool
+```
+
+Inicie o treinamento Word2Vec e aguarde o job concluir antes de indexar:
+
+```
+curl -i -X POST http://localhost:5000/ingest/w2v
+curl -s http://localhost:5000/ingest/status | python -m json.tool
+```
+
+Quando o status indicar `"done"`, faça a indexação e aguarde novamente:
+
+```
+curl -i -X POST http://localhost:5000/ingest/index
+curl -s http://localhost:5000/ingest/status | python -m json.tool
+```
+
+Por fim, teste uma pergunta e confira se a resposta inclui `sources`:
+
+```
+curl -X POST http://localhost:5000/chat \
+	-H 'Content-Type: application/json' \
+	-d '{"message":"Qual é o assunto dos trechos recuperados?","using":"sentence"}'
+```
+
+O endpoint de status é assíncrono: consulte-o novamente até `status` ser `"done"`. Se indicar `"error"`, use o campo `error` para diagnosticar; não inicie indexação enquanto o treino estiver rodando. Para encerrar sem apagar os dados persistidos:
+
+```
+docker compose -f docker-compose.yml -f docker-compose.local.yml down
+```
+
+Não acrescente `-v` ao `down`, pois isso apagaria os volumes. Para a configuração ampla de avaliação, use o perfil descrito em “Preparar o corpus”; não combine os dois overrides na mesma execução.
 
 Para encerrar os containers, sem apagar os volumes:
 

@@ -42,6 +42,7 @@ class Settings:
     VEC_SENTENCE = "sentence"
 
     W2V_DIM = int(os.getenv("W2V_DIM", "300"))
+    W2V_MIN_COUNT = int(os.getenv("W2V_MIN_COUNT", "5"))
     SENT_DIM = int(os.getenv("SENT_DIM", "768"))        # nomic-embed-text = 768
     W2V_MODEL_PATH = os.getenv("W2V_MODEL_PATH", "/app/models/w2v.kv")
     W2V_CORPUS_PATH = os.getenv("W2V_CORPUS_PATH", "/app/models/w2v_corpus.txt")
