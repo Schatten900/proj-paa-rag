@@ -18,11 +18,13 @@ class PromptBuilderService:
         - Utilize linguagem formal e educativa. 
         - EVITE utilização de EMOJIS e utilização de GIRIAS.
         - Caso a pergunta não tenha relação com nenhum documento encontrado, responda educadamente que não pode ajudar.
+        - Cite as afirmações usando [document_id=ID] exatamente como aparece no contexto.
+        - Use somente IDs de documentos presentes no contexto; não invente citações.
         - Retorne sua resposta como JSON, algo similar: 
         ```
         'message':'message_llm'
         'confiance:'indice_confiança'
-        'origin':'document_origin'
+        'origin':['document_id citado']
         ```
 
         PERGUNTA: {question}

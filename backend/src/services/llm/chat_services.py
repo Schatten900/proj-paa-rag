@@ -1,8 +1,28 @@
+from dataclasses import dataclass
+from typing import Any
+
 from ...config.settings import settings
 from .llm_services import LlmService
 from .prompt_builder import PromptBuilderService
 from ..rag.rag_services import RagService
-from ...repositories.qdrant_repository import QdrantRepository
+
+
+@dataclass
+class ChatTrace:
+    question: str
+    answer: str
+    contexts: list[str]
+    sources: list[dict[str, Any]]
+
+    def to_ragas_record(self, reference: str | None = None) -> dict[str, Any]:
+        record = {
+            "user_input": self.question,
+            "retrieved_contexts": self.contexts,
+            "response": self.answer,
+        }
+        if reference is not None:
+            record["reference"] = reference
+        return record
 
 
 class ChatService:
@@ -24,11 +44,24 @@ class ChatService:
         limit: int = 3,
         exact: bool = False,
         hnsw_ef: int | None = None,
-    ):
+    ) -> str:
+        return self.chat_with_trace(
+            question,
+            using=using,
+            limit=limit,
+            exact=exact,
+            hnsw_ef=hnsw_ef,
+        ).answer
 
+    def chat_with_trace(
+        self,
+        question: str,
+        using: str = settings.VEC_SENTENCE,
+        limit: int = 3,
+        exact: bool = False,
+        hnsw_ef: int | None = None,
+    ) -> ChatTrace:
         print("Iniciando a conversa")
-
-        # Busca pelo banco vetorial dados proximos da pergunta
 
         documents = self.rag_service.retrieve(
             question,
@@ -38,19 +71,50 @@ class ChatService:
             hnsw_ef=hnsw_ef,
         )
 
-        # Converte para texto os documentos encontrados  
-        context_texts = [
-            text
-            for point in documents
-            if point.payload
-            and (text := point.payload.get("content") or point.payload.get("text"))
-        ]
+        context_texts = []
+        prompt_contexts = []
+        sources = []
+        for point in documents:
+            payload = point.payload or {}
+            text = payload.get("content") or payload.get("text")
+            if not isinstance(text, str) or not text.strip():
+                continue
 
-        print(f"documentos gerados: {context_texts}")
+            document_id = payload.get("document_id")
+            citation_id = str(document_id if document_id is not None else point.id)
+            source = payload.get("source")
+            url = payload.get("url")
+            chunk_index = payload.get("chunk_index")
 
-        # Cria o prompt da mensagem 
-        prompt = self.prompt_builder_service.build(question, context_texts)
+            origin = url or source
+            source_label = f"; source={origin}" if origin is not None else ""
+            chunk_label = (
+                f"; chunk_index={chunk_index}" if chunk_index is not None else ""
+            )
+            prompt_contexts.append(
+                f"[document_id={citation_id}{source_label}{chunk_label}]\n{text}"
+            )
+            context_texts.append(text)
 
-        # Faz a chamada ao llm
-        return self.llm_service.generate(prompt)
-        
+            citation = {
+                "citation_id": citation_id,
+                "document_id": document_id,
+                "point_id": str(point.id),
+                "source": source,
+                "url": url,
+                "chunk_index": chunk_index,
+                "section": payload.get("section"),
+            }
+            score = getattr(point, "score", None)
+            if score is not None:
+                citation["score"] = score
+            sources.append(citation)
+
+        prompt = self.prompt_builder_service.build(question, prompt_contexts)
+        answer = self.llm_service.generate(prompt)
+        return ChatTrace(
+            question=question,
+            answer=answer,
+            contexts=context_texts,
+            sources=sources,
+        )

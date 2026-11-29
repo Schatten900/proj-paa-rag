@@ -1,4 +1,5 @@
 import os
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 # Evita depender do host "qdrant" (só existe dentro do Docker). O QdrantClient não
@@ -133,7 +134,19 @@ def test_ingest_status_merges_job_state_and_progress(client, monkeypatch):
 
 
 def test_chat_forwards_search_options(client, monkeypatch):
-    retrieve = Mock(return_value=[])
+    point = SimpleNamespace(
+        id="point-1",
+        payload={
+            "content": "As estrelas se formam em nuvens de gás.",
+            "document_id": "doc-17",
+            "source": "dataset",
+            "url": "https://example.test/doc-17",
+            "chunk_index": 2,
+            "section": "Estrelas",
+        },
+        score=0.91,
+    )
+    retrieve = Mock(return_value=[point])
     build = Mock(return_value="prompt")
     generate = Mock(return_value="resposta")
     monkeypatch.setattr(main.rag_service, "retrieve", retrieve)
@@ -157,15 +170,31 @@ def test_chat_forwards_search_options(client, monkeypatch):
         hnsw_ef=64,
     )
     generate.assert_called_once_with("prompt")
+    assert response.get_json()["message"] == "resposta"
+    assert response.get_json()["sources"] == [{
+        "citation_id": "doc-17",
+        "document_id": "doc-17",
+        "point_id": "point-1",
+        "source": "dataset",
+        "url": "https://example.test/doc-17",
+        "chunk_index": 2,
+        "section": "Estrelas",
+        "score": 0.91,
+    }]
+    prompt_context = build.call_args.args[1][0]
+    assert "[document_id=doc-17" in prompt_context
+    assert point.payload["content"] in prompt_context
 
 
 def test_chat_defaults_to_sentence_and_hnsw(client, monkeypatch):
-    chat = Mock(return_value="resposta")
-    monkeypatch.setattr(main.chat_service, "chat", chat)
+    trace = SimpleNamespace(answer="resposta", sources=[])
+    chat = Mock(return_value=trace)
+    monkeypatch.setattr(main.chat_service, "chat_with_trace", chat)
 
     response = client.post("/chat", json={"message": "pergunta"})
 
     assert response.status_code == 200
+    assert response.get_json()["sources"] == []
     chat.assert_called_once_with(
         "pergunta",
         using=main.settings.VEC_SENTENCE,
@@ -185,7 +214,7 @@ def test_chat_defaults_to_sentence_and_hnsw(client, monkeypatch):
 ])
 def test_chat_rejects_invalid_search_options(client, monkeypatch, options):
     chat = Mock()
-    monkeypatch.setattr(main.chat_service, "chat", chat)
+    monkeypatch.setattr(main.chat_service, "chat_with_trace", chat)
 
     response = client.post("/chat", json={"message": "pergunta", **options})
 

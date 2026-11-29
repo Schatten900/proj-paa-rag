@@ -155,11 +155,25 @@ O formato de resposta do chat é:
 ```
 {
 	"status": "ok",
-	"message": "Resposta gerada pelo modelo"
+	"message": "Resposta gerada pelo modelo",
+	"sources": [
+		{
+			"citation_id": "document-123",
+			"document_id": "document-123",
+			"point_id": "uuid-do-chunk",
+			"source": "org/dataset",
+			"url": "https://...",
+			"chunk_index": 0,
+			"section": "Título da seção",
+			"score": 0.91
+		}
+	]
 }
 ```
 
 O campo `message` é obrigatório. Para uma busca Word2Vec, o modelo precisa ter sido treinado e o índice deve conter o vetor `w2v_avg`; a primeira consulta a uma coleção vazia tenta iniciar a ingestão automaticamente.
+
+`sources` lista os chunks efetivamente usados como contexto, com identificadores do documento e do ponto Qdrant, origem e score. O método `ChatService.chat_with_trace()` também preserva a pergunta, os contextos textuais, a resposta e as fontes. `ChatTrace.to_ragas_record(reference=...)` converte pergunta, contextos e resposta para um registro no formato `user_input`, `retrieved_contexts`, `response` e `reference`, pronto para a etapa de avaliação RAGAS. Esta mudança prepara os dados; a execução do framework e a instalação de RAGAS ficam para o passo de avaliação.
 
 ### Comparar os métodos de busca
 

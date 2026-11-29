@@ -169,7 +169,7 @@ def chat():
                 "error": "'hnsw_ef' só pode ser usado com 'exact': false"
             }), 400
 
-        response = chat_service.chat(
+        result = chat_service.chat_with_trace(
             question,
             using=using,
             limit=limit,
@@ -179,7 +179,8 @@ def chat():
 
         return jsonify({
             "status": "ok",
-            "message": response
+            "message": result.answer,
+            "sources": result.sources,
         }), 200
 
     except Exception as e:
