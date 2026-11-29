@@ -1,26 +1,29 @@
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 from src.repositories.qdrant_repository import QdrantRepository
 
 
-def test_save_creates_collection_with_embedding_dimension_before_upsert():
+def test_create_collections_builds_named_vectors():
     client = Mock()
     client.collection_exists.return_value = False
     repository = QdrantRepository(client)
-    points = [SimpleNamespace(vector=[0.1, 0.2, 0.3], id="point-1")]
 
-    repository.save(points)
+    assert repository.create_collections({"sentence": 768, "w2v_avg": 300}) is True
 
-    client.create_collection.assert_called_once()
-    create_call = client.create_collection.call_args
-    assert create_call.kwargs["vectors_config"].size == 3
-    assert [operation[0] for operation in client.mock_calls] == [
-        "collection_exists",
-        "create_collection",
-        "upsert",
-    ]
-    client.upsert.assert_called_once_with(
-        collection_name=repository.collection_name,
-        points=points,
-    )
+    config = client.create_collection.call_args.kwargs["vectors_config"]
+    assert set(config) == {"sentence", "w2v_avg"}
+    assert config["sentence"].size == 768
+    assert config["w2v_avg"].size == 300
+
+
+def test_search_uses_named_vector_and_exact_flag():
+    client = Mock()
+    client.query_points.return_value.points = []
+    repository = QdrantRepository(client)
+
+    repository.search([0.1, 0.2], using="sentence", limit=3, exact=True)
+
+    kwargs = client.query_points.call_args.kwargs
+    assert kwargs["using"] == "sentence"
+    assert kwargs["limit"] == 3
+    assert kwargs["search_params"].exact is True
