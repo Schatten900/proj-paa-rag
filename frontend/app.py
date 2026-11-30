@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import time
 from typing import Any
 
 import gradio as gr
@@ -15,6 +17,7 @@ import requests
 
 BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:5000").rstrip("/")
 BACKEND_TIMEOUT = float(os.getenv("BACKEND_TIMEOUT", "300"))
+INGEST_TIMEOUT = float(os.getenv("INGEST_TIMEOUT", "43200"))
 GRADIO_SERVER_NAME = os.getenv("GRADIO_SERVER_NAME", "127.0.0.1")
 GRADIO_SERVER_PORT = int(os.getenv("GRADIO_SERVER_PORT", "7860"))
 GRADIO_SHARE = os.getenv("GRADIO_SHARE", "false").lower() == "true"
@@ -23,11 +26,13 @@ APP_TITLE = "Chatbot RAG — Projeto PAA"
 APP_DESCRIPTION = (
     "Interface de chat para consultar documentos e selecionar a estratégia de busca."
 )
-SEARCH_TYPES = [
-    ("Similaridade de cosseno", "cosine_similarity"),
-    ("Word2Vec Average", "word2vec_average"),
-    ("Sentence Embeddings", "sentence_embeddings"),
-    ("HNSW Search", "hnsw_search"),
+VECTOR_OPTIONS = [
+    ("Sentence embeddings", "sentence"),
+    ("Word2Vec Average (depende do idioma do corpus)", "w2v_avg"),
+]
+SEARCH_MODE_OPTIONS = [
+    ("HNSW (aproximada)", "hnsw"),
+    ("Busca exata por cosseno", "exact"),
 ]
 
 
@@ -36,10 +41,27 @@ class BackendError(RuntimeError):
 
 
 def format_assistant_message(data: dict[str, Any]) -> str:
-    answer = str(data.get("answer") or "(resposta vazia)").strip()
+    raw_answer = str(data.get("answer") or "(resposta vazia)").strip()
+    answer = raw_answer
+    model_confidence = None
+
+    candidate = raw_answer
+    if candidate.startswith("```"):
+        candidate = re.sub(r"^```(?:json)?\s*|\s*```$", "", candidate, flags=re.IGNORECASE)
+    try:
+        payload = json.loads(candidate)
+    except json.JSONDecodeError:
+        payload = None
+
+    if isinstance(payload, dict) and isinstance(payload.get("message"), str):
+        answer = payload["message"].strip() or "(resposta vazia)"
+        model_confidence = payload.get("confidence", payload.get("confiance"))
+
     details = []
 
     confidence = data.get("confidence")
+    if confidence is None:
+        confidence = model_confidence
     if confidence is not None:
         details.append(f"**Confiança informada:** {confidence}")
 
@@ -53,7 +75,7 @@ def format_assistant_message(data: dict[str, Any]) -> str:
             if section:
                 citation += f" (seção: {section})"
             score = source.get("retrieval_score")
-            if score is not None:
+            if isinstance(score, (int, float)):
                 citation += f" · relevância da busca: {score:.2f}"
             details.append(citation)
 
@@ -94,36 +116,39 @@ def _request_json(method: str, path: str, **kwargs: Any) -> dict[str, Any]:
     return data
 
 
-def ingest_documents() -> str:
-    data = _request_json("POST", "/ingest")
-    message = data.get("message", "Ingestão concluída.")
-
-    documents_processed = data.get("documents_processed")
-    points_saved = data.get("points_saved")
+def _format_ingestion_result(data: dict[str, Any]) -> str:
+    result = data.get("result") or {}
+    documents_processed = result.get("documents_processed")
+    points_saved = result.get("points_saved")
     details = []
     if documents_processed is not None:
         details.append(f"- Documentos processados: **{documents_processed}**")
     if points_saved is not None:
         details.append(f"- Chunks/embeddings salvos: **{points_saved}**")
+    return "✅ **Ingestão concluída.**" + ("\n\n" + "\n".join(details) if details else "")
 
-    extra = {
-        k: v
-        for k, v in data.items()
-        if k not in {"status", "message", "documents_processed", "points_saved"}
-    }
-    if extra:
-        details.append(f"- Detalhes adicionais: `{json.dumps(extra, ensure_ascii=False)}`")
 
-    details_text = "\n".join(details)
-    return f"✅ **Ingestão concluída** — {message}" + (
-        f"\n\n{details_text}" if details_text else ""
-    )
+def _format_ingestion_progress(data: dict[str, Any]) -> str:
+    progress = data.get("progress") or {}
+    phase = progress.get("phase") or data.get("job") or "preparação"
+    details = [f"⏳ **Ingestão em andamento:** {phase}."]
+    documents = progress.get("documents_processed") or progress.get("documents")
+    if documents is not None:
+        details.append(f"Documentos processados: {documents}.")
+    points = progress.get("points_saved")
+    if points is not None:
+        details.append(f"Chunks salvos: {points}.")
+    step = progress.get("step")
+    if step:
+        details.append(f"Etapa: {step}.")
+    return " ".join(details)
 
 
 def chat_with_backend(
     user_message: str,
     history: list[dict[str, str]] | None,
-    search_type: str,
+    using: str,
+    search_mode: str,
 ) -> tuple[str, str]:
     del history  # O Gradio mantém o estado; não precisamos reenviar histórico ao backend atual.
     clean_message = (user_message or "").strip()
@@ -133,23 +158,51 @@ def chat_with_backend(
     data = _request_json(
         "POST",
         "/chat",
-        json={"message": clean_message, "search_type": search_type},
+        json={
+            "message": clean_message,
+            "using": using,
+            "exact": search_mode == "exact",
+        },
     )
     assistant_text = format_assistant_message(data)
     return assistant_text, "✅ Resposta recebida."
 
 
 def handle_ingest():
-    yield "⏳ **Ingerindo documentos…** Isso pode levar alguns minutos.", gr.Button(interactive=False)
+    yield "⏳ **Preparando a ingestão…** O Word2Vec será treinado se ainda não existir.", gr.Button(interactive=False)
 
     try:
-        result = ingest_documents()
-        yield result, gr.Button(interactive=True)
+        started = _request_json("POST", "/ingest")
+        if started.get("status") != "started":
+            raise BackendError("O backend não iniciou o job de ingestão.")
+
+        deadline = time.monotonic() + INGEST_TIMEOUT
+        while time.monotonic() < deadline:
+            state = _request_json("GET", "/ingest/status")
+            job_status = state.get("status")
+            if job_status == "done":
+                yield _format_ingestion_result(state), gr.Button(interactive=True)
+                return
+            if job_status == "error":
+                raise BackendError(state.get("error") or "Falha desconhecida na ingestão.")
+
+            yield _format_ingestion_progress(state), gr.Button(interactive=False)
+            time.sleep(2)
+
+        raise BackendError(
+            f"A ingestão excedeu o limite de espera de {INGEST_TIMEOUT:g} segundos. "
+            "Confira o estado em /ingest/status."
+        )
     except Exception as exc:
         yield f"❌ **Falha na ingestão:** {exc}", gr.Button(interactive=True)
 
 
-def handle_submit(user_message: str, history: list[dict[str, str]] | None, search_type: str):
+def handle_submit(
+    user_message: str,
+    history: list[dict[str, str]] | None,
+    using: str,
+    search_mode: str,
+):
     history = list(history or [])
     clean_message = (user_message or "").strip()
     if not clean_message:
@@ -157,7 +210,9 @@ def handle_submit(user_message: str, history: list[dict[str, str]] | None, searc
 
     history.append({"role": "user", "content": clean_message})
     try:
-        assistant_text, status = chat_with_backend(clean_message, history, search_type)
+        assistant_text, status = chat_with_backend(
+            clean_message, history, using, search_mode
+        )
         history.append({"role": "assistant", "content": assistant_text})
         return history, "", status
     except Exception as exc:
@@ -187,10 +242,15 @@ def build_demo() -> gr.Blocks:
             max_lines=6,
             autofocus=True,
         )
-        search_type = gr.Dropdown(
-            choices=SEARCH_TYPES,
-            value="cosine_similarity",
-            label="Tipo de busca",
+        using = gr.Dropdown(
+            choices=VECTOR_OPTIONS,
+            value="sentence",
+            label="Representação vetorial",
+        )
+        search_mode = gr.Dropdown(
+            choices=SEARCH_MODE_OPTIONS,
+            value="hnsw",
+            label="Método de busca",
         )
 
         with gr.Row():
@@ -200,7 +260,7 @@ def build_demo() -> gr.Blocks:
 
         status = gr.Markdown("Pronto.")
 
-        submit_inputs = [msg, chatbot, search_type]
+        submit_inputs = [msg, chatbot, using, search_mode]
         submit_outputs = [chatbot, msg, status]
 
         msg.submit(handle_submit, inputs=submit_inputs, outputs=submit_outputs)

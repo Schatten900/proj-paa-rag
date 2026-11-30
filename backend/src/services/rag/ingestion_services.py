@@ -1,73 +1,163 @@
-from ..spliter.markdown_services import MarkdownService
-from ..spliter.spliter_services import SpliterService
-from ...repositories.qdrant_repository import QdrantRepository
-from ..spliter.dataset_loader_service import DatasetLoaderService
+import os
+import re
+import time
+
+from gensim.models.word2vec import LineSentence
 from qdrant_client.models import PointStruct
 
-class IngestionService:
+from ...config.settings import settings
+from ...repositories.qdrant_repository import QdrantRepository
+from ..spliter.dataset_loader_service import DatasetLoaderService
+from ..spliter.markdown_services import MarkdownService
+from ..spliter.spliter_services import SpliterService
+from .word2vec_services import Word2VecService, tokenize
 
+_LINES = re.compile(r"\n+")
+
+
+class IngestionService:
 
     def __init__(
         self,
         dataset_loader_service: DatasetLoaderService,
         markdown_service: MarkdownService,
         spliter_service: SpliterService,
-        qdrant_repository: QdrantRepository
+        qdrant_repository: QdrantRepository,
+        word2vec_service: Word2VecService,
     ):
         self.dataset_loader_service = dataset_loader_service
         self.markdown_service = markdown_service
         self.spliter_service = spliter_service
         self.qdrant_repository = qdrant_repository
-        self.BATCH_SIZE = 100       # Para gerar em lotes
+        self.word2vec_service = word2vec_service
+        self.BATCH_SIZE = settings.UPSERT_BATCH_SIZE
+        self.progress: dict = {}        # lido por GET /ingest/status
 
-    def ingest(self):
-        # Pega do dataset escolhido os dados
-        documents = self.dataset_loader_service.load()
-        documents_processed = 0
-        points_saved = 0
+    # ---------- Word2Vec ----------
 
-        # Chama MarkdownService para conversão
-        for document in documents:
-            documents_processed += 1
+    # Passa pelo dataset UMA vez (download) e grava um arquivo local com um
+    # parágrafo tokenizado por linha. O treino relê esse arquivo várias vezes.
+    def build_w2v_corpus(self, max_documents: int | None = None) -> dict:
+        path = settings.W2V_CORPUS_PATH
+        os.makedirs(os.path.dirname(path), exist_ok=True)
 
-            markdown_document = self.markdown_service.convert(document) # vai retornar um str
+        started = time.time()
+        documents = lines = tokens_total = bytes_loaded = 0
 
-            # Criacao do chunk
-            chunks_with_embeddings = self.spliter_service.read_markdown(markdown_document,document.id,document.metadata)
+        with open(path, "w", encoding="utf-8") as out:
+            for document in self.dataset_loader_service.load(max_documents):
+                documents += 1
+                bytes_loaded += len(document.content.encode("utf-8"))
+                for paragraph in _LINES.split(document.content):
+                    tokens = tokenize(paragraph)
+                    if len(tokens) >= 3:
+                        out.write(" ".join(tokens) + "\n")
+                        lines += 1
+                        tokens_total += len(tokens)
 
+                if documents % 50 == 0:
+                    self.progress = {"phase": "w2v", "step": "corpus",
+                                     "documents": documents, "tokens": tokens_total,
+                                     "bytes_loaded": bytes_loaded,
+                                     "elapsed_s": round(time.time() - started, 1)}
 
-            points = []
+        return {"documents": documents, "bytes_loaded": bytes_loaded,
+                "lines": lines, "tokens": tokens_total,
+                "corpus_path": path, "elapsed_s": round(time.time() - started, 1)}
 
-            for chunk, embedding in chunks_with_embeddings:
-                point = PointStruct(
-                    id = chunk.id,
-                    vector=embedding,
+    def train_word2vec(self, max_documents: int | None = None) -> dict:
+        started = time.time()
+        stats = self.build_w2v_corpus(max_documents)
+
+        self.progress = {"phase": "w2v", "step": "training", **stats}
+        os.makedirs(os.path.dirname(settings.W2V_MODEL_PATH), exist_ok=True)
+
+        # LineSentence é reiniciável (o gensim percorre o corpus várias vezes)
+        try:
+            self.word2vec_service.train(LineSentence(settings.W2V_CORPUS_PATH))
+        except RuntimeError as exc:
+            raise RuntimeError(
+                f"O Word2Vec não treinou: o corpus tem {stats['tokens']} tokens em "
+                f"{stats['documents']} documentos e nenhuma palavra atingiu o mínimo de "
+                "5 ocorrências (min_count). Aumente max_docs (e HF_MAX_BYTES). "
+                f"Detalhe do gensim: {exc}"
+            ) from exc
+
+        return {**stats,
+                "vocab_size": len(self.word2vec_service.kv.key_to_index),
+                "model_path": settings.W2V_MODEL_PATH,
+                "total_elapsed_s": round(time.time() - started, 1)}
+
+    # ---------- vetores + Qdrant ----------
+
+    def ingest(self, max_documents: int | None = None, start_doc: int = 0) -> dict:
+        if self.word2vec_service.kv is None and not os.path.exists(settings.W2V_MODEL_PATH):
+            self.train_word2vec(max_documents=max_documents)
+
+        self.qdrant_repository.create_collections({
+            settings.VEC_SENTENCE: settings.SENT_DIM,
+            settings.VEC_W2V: settings.W2V_DIM,
+        })
+
+        started = time.time()
+        documents_processed = points_saved = bytes_indexed = 0
+        points: list[PointStruct] = []
+
+        documents = self.dataset_loader_service.load(max_documents)
+
+        for position, document in enumerate(documents):
+            if position < start_doc:                 # retomada: só pula (sem embedding)
+                continue
+
+            bytes_indexed += len(document.content.encode("utf-8"))
+            markdown_document = self.markdown_service.convert(document)
+
+            for chunk, vectors in self.spliter_service.read_markdown(
+                    markdown_document, document.id, document.metadata):
+
+                points.append(PointStruct(
+                    id=chunk.id,                      # UUID5 determinístico: reingerir não duplica
+                    vector=vectors,                   # {"sentence": [...], "w2v_avg": [...]}
                     payload={
+                        **chunk.metadata,
                         "document_id": chunk.document_id,
                         "content": chunk.content,
                         "source": document.source,
-                        **chunk.metadata
-                    }
-                )
-                points.append(point)
+                    },
+                ))
 
-                # Armazenamento em lote
                 if len(points) >= self.BATCH_SIZE:
                     self.qdrant_repository.save(points)
                     points_saved += len(points)
-                    points.clear()
+                    points = []
 
+            documents_processed += 1
 
-            # Armazenamento no qdrant
-            if points:
-                self.qdrant_repository.save(points)
-                points_saved += len(points)
+            if documents_processed % 10 == 0:
+                elapsed = time.time() - started
+                self.progress = {
+                    "phase": "index", "documents_processed": documents_processed,
+                    "next_start_doc": start_doc + documents_processed,
+                    "bytes_indexed": bytes_indexed,
+                    "points_saved": points_saved + len(points),
+                    "chunks_per_s": round((points_saved + len(points)) / max(elapsed, 1e-9), 2),
+                    "elapsed_s": round(elapsed, 1),
+                }
 
+        if points:
+            self.qdrant_repository.save(points)
+            points_saved += len(points)
+
+        self.progress = {"phase": "index", "step": "waiting_hnsw_index",
+                         "points_saved": points_saved}
+        info = self.qdrant_repository.wait_until_indexed()
+
+        elapsed = time.time() - started
         return {
             "documents_processed": documents_processed,
+            "bytes_indexed": bytes_indexed,
             "points_saved": points_saved,
+            "chunks_per_s": round(points_saved / max(elapsed, 1e-9), 2),
+            "elapsed_s": round(elapsed, 1),
+            "collection_status": str(info.status),
         }
-
-
-
-

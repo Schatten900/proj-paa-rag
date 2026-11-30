@@ -1,0 +1,6 @@
+services:
+  backend:
+    environment:
+      HF_MAX_DOCUMENTS: ${HF_MAX_DOCUMENTS:-0}
+      HF_MAX_BYTES: ${HF_MAX_BYTES:-10000000000}
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION:-knowledge_base_eval}

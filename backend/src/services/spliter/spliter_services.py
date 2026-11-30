@@ -2,19 +2,20 @@ import re
 import uuid
 from typing import Iterator
 
-from ..rag.embedding_services import EmbeddingService
+#from ..rag.embedding_services import EmbeddingService
 from ...model.Chunk import Chunk
 from .markdown_parser_service import MarkdownParserService
 
 class SpliterService:
 
-    def __init__(self, embedding_service: EmbeddingService, chunk_size: int = 1000, chunk_overlap: int = 100):
+    def __init__(self, embedders: dict | None, chunk_size: int = 1000, chunk_overlap: int = 100):
         if chunk_size <= 0:
             raise ValueError("chunk_size deve ser maior que zero.")
         if chunk_overlap < 0:
             raise ValueError("chunk_overlap não pode ser negativo.")
 
-        self.embedding_service = embedding_service
+        # {"sentence": EmbeddingService, "w2v_avg": Word2VecService}
+        self.embedders = embedders or {}
         self.CHUNK_SIZE = chunk_size
         self.CHUNK_OVERLAP = chunk_overlap
         self.parser = MarkdownParserService()
@@ -271,20 +272,34 @@ class SpliterService:
             yield build_chunk("\n\n".join(buffer))
 
 
-    # Retorna todos os chunks com embedding de um documento
-    def read_markdown(self, markdown : str, document_id: str, metadata : dict) -> Iterator[tuple[Chunk, list[float]]]:
+    # Retorna cada chunk com os vetores nomeados que foram gerados.
+    def read_markdown(self, markdown: str, document_id: str, metadata: dict
+                      ) -> Iterator[tuple[Chunk, dict[str, list[float]]]]:
 
-        # Cria todos os chunk do documento
-        chunks = list(self.create_chunks(markdown,document_id,metadata))
+        chunks = list(self.create_chunks(markdown, document_id, metadata))
 
         if not chunks:
             return
 
-        batch_size = 16
+        batch_size = 32
         for start in range(0, len(chunks), batch_size):
-            chunk_batch = chunks[start:start + batch_size]
-            contents = [chunk.content for chunk in chunk_batch]
-            embeddings = self.embedding_service.embed_chunks(contents)
+            batch = chunks[start:start + batch_size]
+            texts = [chunk.content for chunk in batch]
 
-            for chunk, embedding in zip(chunk_batch, embeddings):
-                yield chunk, embedding
+            per_model = {
+                name: embedder.embed_documents(texts)
+                for name, embedder in self.embedders.items()
+            }
+
+            for i, chunk in enumerate(batch):
+                vectors: dict[str, list[float]] = {}
+                for name, model_vectors in per_model.items():
+                    vector = model_vectors[i]
+                    if vector is not None:
+                        vectors[name] = vector
+
+                # Qdrant exige pelo menos um vetor nomeado por ponto.
+                if not vectors:
+                    continue
+
+                yield chunk, vectors

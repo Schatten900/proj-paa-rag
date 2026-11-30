@@ -1,0 +1,17 @@
+services:
+  backend:
+    environment:
+      HF_MAX_DOCUMENTS: "20"
+      HF_MAX_BYTES: "1048576"
+      QDRANT_COLLECTION: knowledge_base_local
+      OLLAMA_LLM_MODEL: qwen2.5:0.5b
+      RAGAS_EVALUATOR_MODEL: qwen2.5:0.5b
+      W2V_MIN_COUNT: "1"
+      W2V_MODEL_PATH: /app/models/w2v_local.kv
+      W2V_CORPUS_PATH: /app/models/w2v_local_corpus.txt
+      HNSW_M: "8"
+      HNSW_EF_CONSTRUCT: "32"
+
+  ollama:
+    environment:
+      OLLAMA_MODEL: qwen2.5:0.5b

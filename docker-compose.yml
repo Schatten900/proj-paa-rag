@@ -27,16 +27,21 @@ services:
       HF_MAX_BYTES: ${HF_MAX_BYTES:-5242880}
       OLLAMA_URL: http://ollama:11434
       OLLAMA_LLM_MODEL: qwen2.5:3b    
+      RAGAS_EVALUATOR_MODEL: ${RAGAS_EVALUATOR_MODEL:-qwen2.5:3b}
       OLLAMA_EMBEDDING_MODEL: nomic-embed-text
       QDRANT_URL: http://qdrant:6333
       OLLAMA_NUM_PREDICT: ${OLLAMA_NUM_PREDICT:-500}
+      W2V_MODEL_PATH: /app/models/w2v.kv
+      EMBED_DOC_PREFIX: "search_document: "
+      EMBED_QUERY_PREFIX: "search_query: "
     depends_on:
       ollama:
         condition: service_healthy
       qdrant:
         condition: service_healthy
     volumes:
-      - ./backend/src:/app/src
+      - ./backend/src:/app/src:z
+      - w2v_models:/app/models
     restart: unless-stopped
 
   ollama:
@@ -60,7 +65,7 @@ services:
     restart: unless-stopped
 
   qdrant:
-    image: qdrant/qdrant:latest
+    image: qdrant/qdrant:v1.15.1
     container_name: qdrant-rag
     ports:
       - "6333:6333"
@@ -80,3 +85,4 @@ volumes:
     name: ollama_data
   qdrant_data:
     name: qdrant_data
+  w2v_models: { name: bot_w2v_models }
