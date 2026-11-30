@@ -366,6 +366,76 @@
 	obtidos. A partir dessa comparação, busca-se identificar
 	as abordagens mais adequadas para a recuperação de
 	informações na aplicação desenvolvida.
+
+	\subsection{Configurações Comparadas}
+
+	Foram consideradas duas representações: \texttt{sentence}, com
+	dimensão 768, e \texttt{w2v\_avg}, com dimensão 300. Para cada uma,
+	o benchmark compara a busca exata por cosseno com a busca aproximada
+	HNSW. Seguindo o comando de avaliação documentado no projeto, a
+	comparação usa os cinco primeiros resultados (\(k=5\)), dez
+	repetições por busca e \texttt{hnsw\_ef}=64.
+
+	O arquivo de consultas contém oito casos candidatos, mas seus
+	documentos relevantes ainda precisam ser rotulados. Portanto, esses
+	casos não bastam para calcular as métricas: os resultados devem ser
+	preenchidos após executar o benchmark com consultas e rótulos
+	válidos.
+
+	\subsection{Custo e Resultados da Recuperação}
+
+	Na busca exata, cada consulta é comparada com os \(N\) pontos da
+	coleção. Considerando apenas as operações de multiplicação e soma
+	do produto entre vetores, o custo aproximado é \(2Nd\). Assim, para
+	\texttt{sentence}, com \(d=768\), estima-se \(1\,536N\) operações;
+	para \texttt{w2v\_avg}, com \(d=300\), estima-se \(600N\). Por
+	exemplo, se a coleção contivesse \(N=1\,000\,000\) pontos, seriam
+	aproximadamente \(1{,}536 \times 10^9\) e \(6 \times 10^8\)
+	operações, respectivamente, por consulta. Esse exemplo ilustra a
+	ordem de grandeza do cálculo vetorial; não representa o tamanho
+	medido da coleção nem uma estimativa de latência.
+
+	O HNSW busca vizinhos por meio de um grafo e, em geral, evita
+	comparar todos os pontos. Seu tempo e sua aproximação dependem da
+	coleção e dos parâmetros do índice. A Tabela~\ref{tab:resultados-busca}
+	deve ser preenchida com as métricas e latências produzidas pelo
+	benchmark. Os tempos estão em milissegundos; a coluna
+	\textit{Recall HNSW/exata} indica a proporção dos resultados da
+	busca exata recuperada pelo HNSW.
+
+	\begin{table}[htbp]
+		\centering
+		\caption{Placeholders para os resultados do benchmark de busca.}
+		\label{tab:resultados-busca}
+		\resizebox{\linewidth}{!}{
+		\begin{tabular}{llccccc}
+			\hline
+			Representação & Busca & Precisão@5 & Revocação@5 & MRR@5
+			& Mediana (ms) & p95 (ms) \\
+			\hline
+			\texttt{sentence} & Exata
+			& \textit{[medir]} & \textit{[medir]} & \textit{[medir]}
+			& \textit{[medir]} & \textit{[medir]} \\
+			\texttt{sentence} & HNSW
+			& \textit{[medir]} & \textit{[medir]} & \textit{[medir]}
+			& \textit{[medir]} & \textit{[medir]} \\
+			\texttt{w2v\_avg} & Exata
+			& \textit{[medir]} & \textit{[medir]} & \textit{[medir]}
+			& \textit{[medir]} & \textit{[medir]} \\
+			\texttt{w2v\_avg} & HNSW
+			& \textit{[medir]} & \textit{[medir]} & \textit{[medir]}
+			& \textit{[medir]} & \textit{[medir]} \\
+			\hline
+		\end{tabular}
+		}
+	\end{table}
+
+	Para as duas linhas HNSW, deve-se registrar também
+	\textit{Recall HNSW/exata}: \texttt{[medir para sentence]} e
+	\texttt{[medir para w2v\_avg]}. O benchmark mede o embedding da
+	consulta separadamente da busca no Qdrant. Já a latência end-to-end
+	do RAGAS inclui recuperação e geração da resposta, sem separar o
+	tempo de embedding, busca e geração.
 	
 \end{document}
 ```
