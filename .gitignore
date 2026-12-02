@@ -26,6 +26,9 @@ hf_cache/
 # ---- Entrega da disciplina (gerada) ----
 *.zip
 
+# ---- Planos locais / workspace ----
+.plans/
+
 # ---- Editores e sistema operacional ----
 .vscode/*
 !.vscode/settings.json
