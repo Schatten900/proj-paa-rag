@@ -31,7 +31,7 @@ class DatasetLoaderService:
         self.taxonomy = taxonomy
 
     def _open(self):
-        kwargs = {}
+        kwargs = {"trust_remote_code": True}
         if self.taxonomy and self.taxonomy != "all":
             kwargs["taxonomy"] = self.taxonomy
         return load_dataset(self.dataset_name, split=self.split, streaming=True, **kwargs)
