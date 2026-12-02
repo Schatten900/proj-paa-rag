@@ -20,16 +20,21 @@ class DatasetLoaderService:
         split: str = "train",
         text_column: str = "text",
         max_documents: int | None = None,
-        max_bytes: int = 10 * 1024**3
+        max_bytes: int = 10 * 1024**3,
+        taxonomy: str | None = None,
     ):
         self.dataset_name = dataset_name
         self.split = split
         self.text_column = text_column
         self.max_documents = max_documents
         self.max_bytes = max_bytes
+        self.taxonomy = taxonomy
 
     def _open(self):
-        return load_dataset(self.dataset_name, split=self.split, streaming=True)
+        kwargs = {}
+        if self.taxonomy and self.taxonomy != "all":
+            kwargs["taxonomy"] = self.taxonomy
+        return load_dataset(self.dataset_name, split=self.split, streaming=True, **kwargs)
 
     # Mostra o esquema real do dataset (rota GET /dataset/inspect)
     def inspect(self) -> dict:
@@ -38,6 +43,7 @@ class DatasetLoaderService:
         return {
             "dataset": self.dataset_name,
             "split": self.split,
+            "taxonomy": self.taxonomy,
             "columns": list(row.keys()),
             "text_column": self.text_column,
             "text_column_found": isinstance(text, str),
@@ -64,8 +70,8 @@ class DatasetLoaderService:
 
             content_bytes = len(content.encode("utf-8"))
 
-            # Não ultrapassa o limite de bytes definido
-            if total_bytes + content_bytes > self.max_bytes:
+            # Não ultrapassa o limite de bytes definido (0 = sem limite)
+            if self.max_bytes > 0 and total_bytes + content_bytes > self.max_bytes:
                 break
 
             total_bytes += content_bytes

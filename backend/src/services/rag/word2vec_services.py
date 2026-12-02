@@ -15,7 +15,7 @@ class Word2VecService:
     def train(self, corpus):                     # corpus: iterável REINICIÁVEL de list[str]
         model = Word2Vec(
             sentences=corpus, vector_size=settings.W2V_DIM,
-            window=5, min_count=settings.W2V_MIN_COUNT, sg=1, epochs=5, workers=4,
+            window=5, min_count=settings.W2V_MIN_COUNT, sg=1, epochs=5, workers=settings.W2V_WORKERS,
         )
         model.wv.save(settings.W2V_MODEL_PATH)
         self.kv = model.wv

@@ -44,8 +44,9 @@ class Settings:
 
     W2V_DIM = int(os.getenv("W2V_DIM", "300"))
     W2V_MIN_COUNT = int(os.getenv("W2V_MIN_COUNT", "5"))
+    W2V_WORKERS = int(os.getenv("W2V_WORKERS", "2"))
     SENT_DIM = int(os.getenv("SENT_DIM", "768"))        # nomic-embed-text = 768
-    W2V_MODEL_PATH = os.getenv("W2V_MODEL_PATH", "/app/models/w2v.kv")
+    W2V_MODEL_PATH = os.getenv("W2V_MODEL_PATH", "/app/models/w2v_local.kv")
     W2V_CORPUS_PATH = os.getenv("W2V_CORPUS_PATH", "/app/models/w2v_corpus.txt")
 
     EMBED_DOC_PREFIX = os.getenv("EMBED_DOC_PREFIX", "search_document: ")
@@ -55,11 +56,12 @@ class Settings:
     HNSW_EF_CONSTRUCT = int(os.getenv("HNSW_EF_CONSTRUCT", "100"))
 
     # ===== dataset e ingestão =====
-    HF_DATASET_NAME = os.getenv("HF_DATASET_NAME", "sci-datasets/fineweb-edu-sci")
+    HF_DATASET_NAME = os.getenv("HF_DATASET_NAME", "carolina-c4ai/corpus-carolina")
     HF_DATASET_SPLIT = os.getenv("HF_DATASET_SPLIT", "train")
+    HF_DATASET_TAXONOMY = os.getenv("HF_DATASET_TAXONOMY", "jud")   # jud, leg, pub, soc, uni, wik, dat ou "all"
     HF_TEXT_COLUMN = os.getenv("HF_TEXT_COLUMN", "text")
     HF_MAX_DOCUMENTS = _int_or_none("HF_MAX_DOCUMENTS", "5")       # 0 = sem limite
-    HF_MAX_BYTES = int(os.getenv("HF_MAX_BYTES", str(5 * 1024 * 1024)))
+    HF_MAX_BYTES = int(os.getenv("HF_MAX_BYTES", "0"))            # 0 = sem limite (usa o do loader)
     UPSERT_BATCH_SIZE = int(os.getenv("UPSERT_BATCH_SIZE", "64"))
 
 

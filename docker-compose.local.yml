@@ -1,17 +1,24 @@
 services:
   backend:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
-      HF_MAX_DOCUMENTS: "20"
-      HF_MAX_BYTES: "1048576"
-      QDRANT_COLLECTION: knowledge_base_local
+      HF_DATASET_NAME: "carolina-c4ai/corpus-carolina"
+      HF_DATASET_SPLIT: "train"
+      HF_DATASET_TAXONOMY: "jud"
+      HF_TEXT_COLUMN: "text"
+      HF_MAX_DOCUMENTS: "0"
+      HF_MAX_BYTES: "0"
+      QDRANT_COLLECTION: knowledge_base
+      OLLAMA_URL: "http://host.docker.internal:11434"
       OLLAMA_LLM_MODEL: qwen2.5:0.5b
       RAGAS_EVALUATOR_MODEL: qwen2.5:0.5b
       W2V_MIN_COUNT: "1"
+      W2V_WORKERS: "2"
       W2V_MODEL_PATH: /app/models/w2v_local.kv
       W2V_CORPUS_PATH: /app/models/w2v_local_corpus.txt
-      HNSW_M: "8"
-      HNSW_EF_CONSTRUCT: "32"
+      HNSW_M: "16"
+      HNSW_EF_CONSTRUCT: "100"
+      UPSERT_BATCH_SIZE: "64"
 
-  ollama:
-    environment:
-      OLLAMA_MODEL: qwen2.5:0.5b
+  # Ollama roda nativo no host (GPU/CPU). Este override não sobe o container ollama.

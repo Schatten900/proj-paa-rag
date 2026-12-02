@@ -21,48 +21,58 @@ services:
     container_name: backend-rag
     ports:
       - "5000:5000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
-      HF_DATASET_NAME: ${HF_DATASET_NAME:-sci-datasets/fineweb-edu-sci}
-      HF_MAX_DOCUMENTS: ${HF_MAX_DOCUMENTS:-5}
-      HF_MAX_BYTES: ${HF_MAX_BYTES:-5242880}
-      OLLAMA_URL: http://ollama:11434
-      OLLAMA_LLM_MODEL: qwen2.5:3b    
-      RAGAS_EVALUATOR_MODEL: ${RAGAS_EVALUATOR_MODEL:-qwen2.5:3b}
-      OLLAMA_EMBEDDING_MODEL: nomic-embed-text
+      HF_DATASET_NAME: ${HF_DATASET_NAME:-carolina-c4ai/corpus-carolina}
+      HF_DATASET_SPLIT: ${HF_DATASET_SPLIT:-train}
+      HF_DATASET_TAXONOMY: ${HF_DATASET_TAXONOMY:-jud}
+      HF_TEXT_COLUMN: ${HF_TEXT_COLUMN:-text}
+      HF_MAX_DOCUMENTS: ${HF_MAX_DOCUMENTS:-0}
+      HF_MAX_BYTES: ${HF_MAX_BYTES:-0}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_LLM_MODEL: ${OLLAMA_LLM_MODEL:-qwen2.5:0.5b}
+      RAGAS_EVALUATOR_MODEL: ${RAGAS_EVALUATOR_MODEL:-qwen2.5:0.5b}
+      OLLAMA_EMBEDDING_MODEL: ${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}
       QDRANT_URL: http://qdrant:6333
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION:-knowledge_base}
       OLLAMA_NUM_PREDICT: ${OLLAMA_NUM_PREDICT:-500}
-      W2V_MODEL_PATH: /app/models/w2v.kv
+      W2V_MODEL_PATH: ${W2V_MODEL_PATH:-/app/models/w2v_local.kv}
+      W2V_WORKERS: ${W2V_WORKERS:-2}
       EMBED_DOC_PREFIX: "search_document: "
       EMBED_QUERY_PREFIX: "search_query: "
+      HNSW_M: ${HNSW_M:-16}
+      HNSW_EF_CONSTRUCT: ${HNSW_EF_CONSTRUCT:-100}
+      UPSERT_BATCH_SIZE: ${UPSERT_BATCH_SIZE:-64}
+    volumes:
+      - w2v_models:/app/models
     depends_on:
-      ollama:
-        condition: service_healthy
       qdrant:
         condition: service_healthy
-    volumes:
-      - ./backend/src:/app/src:z
-      - w2v_models:/app/models
     restart: unless-stopped
 
-  ollama:
-    build:
-      context: ./ollama
-      dockerfile: Dockerfile
-    container_name: ollama-rag
-    environment:
-      OLLAMA_MODEL: qwen2.5:3b        
-      OLLAMA_EMBEDDING_MODEL: nomic-embed-text
-    ports:
-      - "11435:11434"
-    volumes:
-      - ollama_data:/root/.ollama
-    healthcheck:
-      test: ["CMD", "ollama", "list"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 20s
-    restart: unless-stopped
+  # Ollama nativo no host (recomendado para GPU/CPU forte).
+  # Para usar o Ollama em container (fallback CPU), descomente este bloco
+  # e ajuste OLLAMA_URL=http://ollama:11434 no backend.
+  # ollama:
+  #   build:
+  #     context: ./ollama
+  #     dockerfile: Dockerfile
+  #   container_name: ollama-rag
+  #   environment:
+  #     OLLAMA_MODEL: qwen2.5:0.5b
+  #     OLLAMA_EMBEDDING_MODEL: nomic-embed-text
+  #   ports:
+  #     - "11435:11434"
+  #   volumes:
+  #     - ollama_data:/root/.ollama
+  #   healthcheck:
+  #     test: ["CMD", "ollama", "list"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 10
+  #     start_period: 20s
+  #   restart: unless-stopped
 
   qdrant:
     image: qdrant/qdrant:v1.15.1
@@ -81,8 +91,8 @@ services:
     restart: unless-stopped
 
 volumes:
-  ollama_data:
-    name: ollama_data
+  # ollama_data:
+  #   name: ollama_data
   qdrant_data:
     name: qdrant_data
   w2v_models: { name: bot_w2v_models }

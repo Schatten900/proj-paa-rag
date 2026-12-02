@@ -50,6 +50,7 @@ dataset_loader_service = DatasetLoaderService(
     text_column=settings.HF_TEXT_COLUMN,
     max_documents=settings.HF_MAX_DOCUMENTS,
     max_bytes=settings.HF_MAX_BYTES,
+    taxonomy=settings.HF_DATASET_TAXONOMY,
 )
 markdown_service = MarkdownService()
 spliter_service = SpliterService(embedders)
