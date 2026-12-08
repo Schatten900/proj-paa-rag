@@ -437,5 +437,226 @@
 	do RAGAS inclui recuperação e geração da resposta, sem separar o
 	tempo de embedding, busca e geração.
 	
+	\subsection{Custo de Treinamento do Word2Vec}
+	
+	A representação \texttt{w2v\_avg} não é obtida de um
+	modelo pré-treinado, mas de um Word2Vec treinado
+	localmente sobre o corpus judicial (taxonomia
+	\texttt{jud}) da Carolina. Como o treinamento é
+	executado uma única vez, seu custo é amortizado ao longo
+	de todo o período de uso do sistema e, por essa razão,
+	é analisado separadamente das buscas.
+	
+	A configuração adotada corresponde ao skip-gram com
+	\textit{negative sampling} (\texttt{sg}=1, com cinco
+	negativos por amostra), dimensão \(d=300\), janela
+	\(w=5\), \texttt{min\_count}=5, cinco épocas e dez
+	processos de trabalho. O corpus tokenizado ocupa
+	\(704{,}5\) MB, distribuídos em \(11\,724\,924\)
+	parágrafos e \(110\,640\,966\) tokens, dos quais
+	\(97\,231\) permanecem no vocabulário após a poda por
+	frequência.
+	
+	Para cada token-alvo, o algoritmo sorteia um
+	deslocamento \(b\) uniforme no intervalo \([1,w]\) e
+	forma \(2b\) pares (alvo, contexto). Com \(w=5\), o
+	valor esperado é \(\mathbb{E}[b]=(w+1)/2=3\), o que
+	resulta em seis pares por token. Cada par exige a
+	pontuação de \(k+1\) vetores de dimensão \(d\) -- o
+	contexto positivo e os \(k\) negativos --, com \(2d\)
+	operações de multiplicação e soma por produto interno.
+	Assim, o custo total do treinamento é
+	\begin{equation}
+		T(E) = \Theta\bigl(E \cdot C \cdot w \cdot
+		(k+1) \cdot d\bigr),
+		\label{eq:custo-w2v}
+	\end{equation}
+	em que \(C\) é o número de tokens, \(w\) a janela,
+	\(k\) o número de negativos, \(d\) a dimensão dos
+	vetores e \(E\) o número de épocas. O custo é linear em
+	todos esses parâmetros e não depende do tamanho do
+	vocabulário, que afeta apenas a memória. Caso fosse
+	utilizada a \textit{hierarchical softmax} em lugar do
+	\textit{negative sampling}, o custo passaria a incluir
+	um fator \(\log V\), sendo \(V\) o tamanho do
+	vocabulário.
+	
+	Substituindo os valores do corpus, chega-se a cerca de
+	\(21\,600\) operações por token por época, o que
+	corresponde aos totais da Tabela~\ref{tab:custo-w2v}.
+	
+	\begin{table}[htbp]
+		\centering
+		\caption{Custo estimado do treinamento do Word2Vec
+		para o corpus \texttt{jud}.}
+		\label{tab:custo-w2v}
+		\resizebox{\linewidth}{!}{
+		\begin{tabular}{lcc}
+			\hline
+			Grandeza & Uma época & Cinco épocas \\
+			\hline
+			Pares (alvo, contexto)
+			& \(6{,}64 \times 10^8\) & \(3{,}32 \times 10^9\) \\
+			Produtos internos
+			& \(3{,}98 \times 10^9\) & \(1{,}99 \times 10^{10}\) \\
+			Operações (FLOPs)
+			& \(2{,}4 \times 10^{12}\) & \(1{,}2 \times 10^{13}\) \\
+			Tempo medido (s)
+			& \(115\) & \(575\) \\
+			\hline
+		\end{tabular}
+		}
+	\end{table}
+	
+	Os valores da tabela podem ser confrontados com o tempo
+	observado. As cinco épocas consumiram \(575\) s, ou
+	aproximadamente \(115\) s por época, o que implica uma
+	taxa efetiva da ordem de \(21\) GFLOP/s. Esse valor é
+	compatível com a execução em CPU por múltiplos
+	processos, na qual o desempenho é limitado pela latência
+	de acesso à matriz de pesos compartilhada e não pelo
+	poder aritmético; por esse motivo, o ganho obtido com o
+	aumento do número de processos é sublinear. Além disso,
+	o parâmetro \texttt{sample} adotado (\(10^{-3}\))
+	descarta amostras de palavras muito frequentes e reduz
+	o custo real em cerca de \(15\%\) a \(25\%\), de modo
+	que a estimativa apresentada é um limite superior.
+	
+	O consumo de memória também pode ser expresso em função
+	das dimensões do modelo. São necessárias duas matrizes
+	de pesos de tamanho \(V \times d\), o que resulta em
+	aproximadamente \(233\) MB para os \(97\,231\)
+	vocábulos. O corpus, por sua vez, é lido em fluxo
+	(\textit{streaming}), linha a linha, e não é carregado
+	integralmente: os \(704{,}5\) MB não permanecem em
+	memória e não participam da complexidade de espaço, que
+	é \(\Theta(Vd)\).
+	
+	Como o custo cresce linearmente com o volume de texto,
+	o tempo de treinamento pode ser estimado por uma regra
+	simples: aproximadamente \(3{,}4 \times 10^3\) operações
+	por byte de corpus por época. Nas condições medidas,
+	isso equivale a cerca de \(0{,}82\) s por MB para as
+	cinco épocas, ou seja, aproximadamente dez minutos para
+	os \(704{,}5\) MB. Esse custo é pontual e não se repete
+	durante a operação. Em consulta, a representação
+	\texttt{w2v\_avg} custa apenas a média dos vetores das
+	palavras reconhecidas, com complexidade \(\Theta(Ld)\)
+	para uma consulta de \(L\) palavras, e a busca vetorial
+	permanece sendo o fator dominante, conforme discutido
+	na subseção anterior.
+	
+	\subsection{Custo da Geração de Embeddings}
+	
+	A representação \texttt{sentence} é produzida pelo
+	modelo \texttt{nomic-embed-text}, executado no Ollama,
+	com 768 dimensões. O volume de trabalho dessa etapa
+	não é o mesmo da anterior: enquanto o Word2Vec relê o
+	corpus tokenizado em cinco passadas, o gerador de
+	embeddings percorre o texto original uma única vez,
+	segmentado em \textit{chunks} de até 1.000 caracteres,
+	com 100 caracteres de sobreposição e prefixo de
+	documento (\texttt{search\_document:}).
+	
+	A partir dos 38.187 documentos e de aproximadamente 19
+	\textit{chunks} por documento, estima-se cerca de 725
+	mil \textit{chunks} e, com média de 220 tokens por
+	\textit{chunk}, aproximadamente \(160\) milhões de
+	tokens. Esse total é superior aos \(110{,}6\) milhões
+	de tokens vistos em cada passada do Word2Vec, pois
+	preserva pontuação e formatação e duplica os trechos
+	de sobreposição.
+	
+	Para cada token, um encoder aplica a rede densa
+	inteira: aproximadamente \(2\) operações por parâmetro,
+	acrescidas do termo de atenção, que cresce com o
+	comprimento \(L\) da sequência. Com \(N\) tokens, \(P\)
+	parâmetros densos e \(d\) dimensões, o custo é
+	\begin{equation}
+		T = \Theta\bigl(N \cdot (P + L \cdot d)\bigr),
+		\label{eq:custo-embeddings}
+	\end{equation}
+	novamente linear em \(N\), mas com um fator que contém
+	o tamanho do modelo. O termo de atenção vale cerca de
+	\(48Ld\) por token nas 12 camadas; para \(L \approx
+	220\), ele representa apenas \(3\%\) do total, mas
+	passaria a rivalizar com o termo denso se os
+	\textit{chunks} se aproximassem do limite de 8.192
+	tokens do modelo.
+	
+	A diferença em relação ao Word2Vec está na densidade e
+	no contexto. O Word2Vec toca cerca de
+	\(1{,}1 \times 10^4\) parâmetros por token -- 37 linhas
+	de 300 dimensões entre as \(58{,}3\) milhões das duas
+	matrizes --, enquanto o encoder aplica os
+	\(\approx 114\) milhões de parâmetros densos a cada
+	token; dos 137 milhões totais, o restante forma a
+	tabela de embeddings, consultada por linha, como no
+	Word2Vec. Além disso, o Word2Vec observa apenas
+	\(\pm 5\) tokens em uma única camada, ao passo que o
+	encoder atende o bloco inteiro, nos dois sentidos, em
+	12 camadas. Substituindo os valores, obtêm-se cerca de
+	\(2{,}4 \times 10^8\) operações por token e \(53\)
+	GFLOP por \textit{chunk}.
+	
+	O Ollama processa 256 \textit{chunks} por requisição e,
+	na RX 6650 XT, sustenta \(32{,}6\) \textit{chunks} por
+	segundo. Projetando esse ritmo para o corpus completo,
+	chega-se aos valores da Tabela~\ref{tab:custo-embeddings}.
+	
+	\begin{table}[htbp]
+		\centering
+		\caption{Custo do Word2Vec e projeção do custo de
+		geração de embeddings para o corpus completo.}
+		\label{tab:custo-embeddings}
+		\resizebox{\linewidth}{!}{
+		\begin{tabular}{lcc}
+			\hline
+			& Word2Vec & Embeddings \\
+			\hline
+			Tokens processados & \(553 \times 10^6\) & \(160 \times 10^6\) \\
+			Operações por token & \(2{,}2 \times 10^4\) & \(2{,}4 \times 10^8\) \\
+			Operações totais & \(1{,}2 \times 10^{13}\) & \(3{,}8 \times 10^{16}\) \\
+			Hardware & CPU (10 threads) & GPU (lote 256) \\
+			Taxa efetiva & \(21\) GFLOP/s & \(1{,}7\) TFLOP/s \\
+			Tempo & \(575\) s & \(\approx 6{,}2\) h \\
+			\hline
+		\end{tabular}
+		}
+	\end{table}
+	
+	Nas aproximadamente quatro horas já executadas -- cerca
+	de 65\% do corpus, o equivalente a 470 mil
+	\textit{chunks} --, a razão observada é de
+	aproximadamente 25 vezes. A identidade entre as duas
+	análises se confirma: o gerador executa cerca de
+	\(2{,}1 \times 10^3\) vezes mais operações
+	(\(2{,}5 \times 10^{16}\) contra
+	\(1{,}2 \times 10^{13}\)), mas a GPU entrega cerca de
+	\(84\) vezes mais operações por
+	segundo, e o quociente entre esses fatores reproduz a
+	ordem de grandeza do tempo medido. Vale notar que o
+	Word2Vec opera a cerca de \(4\%\) do pico aritmético da
+	CPU, limitado pela latência de acesso à matriz de
+	pesos, enquanto o gerador alcança cerca de \(10\%\) a
+	\(16\%\) do pico da GPU: ambos estão longe do limite
+	teórico, mas a GPU parte de um teto aproximadamente
+	vinte vezes maior.
+	
+	Como as duas etapas são lineares no volume de texto, a
+	razão entre elas não se altera com o crescimento do
+	corpus. Para o requisito de 10 GB, por exemplo, a
+	projeção é de cerca de 84 horas de geração de
+	embeddings contra aproximadamente 2,2 horas de treino
+	do Word2Vec. Nesse cenário, o gargalo da indexação é a
+	geração de embeddings, e não a construção do modelo
+	vetorial. Entre as alternativas para reduzir esse
+	custo estão a quantização e o aumento do lote, a
+	remoção da sobreposição entre \textit{chunks} e a
+	deduplicação de trechos repetidos; a busca em dois
+	estágios, com o Word2Vec selecionando candidatos e o
+	encoder avaliando apenas esses candidatos, reduz o
+	custo de consulta, mas não o de indexação.
+	
 \end{document}
 ```
