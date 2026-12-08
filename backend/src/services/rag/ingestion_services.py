@@ -6,6 +6,7 @@ from gensim.models.word2vec import LineSentence
 from qdrant_client.models import PointStruct
 
 from ...config.settings import settings
+from ...model.Chunk import Chunk
 from ...repositories.qdrant_repository import QdrantRepository
 from ..spliter.dataset_loader_service import DatasetLoaderService
 from ..spliter.markdown_services import MarkdownService
@@ -90,6 +91,44 @@ class IngestionService:
 
     # ---------- vetores + Qdrant ----------
 
+    def _embed_chunks(self, pending: list[tuple[Chunk, str]]) -> list[PointStruct]:
+        """Gera embeddings de um lote que pode atravessar vários documentos.
+
+        Chamar o Ollama uma vez por documento (~19 chunks) desperdiça GPU.
+        Acumular 256 chunks antes de chamar `embed_documents` foi validado a
+        ~32 chunks/s na RX 6650 XT.
+        """
+        chunks = [chunk for chunk, _ in pending]
+        texts = [chunk.content for chunk in chunks]
+        per_model = {
+            name: embedder.embed_documents(texts)
+            for name, embedder in self.spliter_service.embedders.items()
+        }
+
+        points: list[PointStruct] = []
+        for index, (chunk, source) in enumerate(pending):
+            vectors = {}
+            for name, model_vectors in per_model.items():
+                vector = model_vectors[index]
+                if vector is not None:
+                    vectors[name] = vector
+
+            # Qdrant exige pelo menos um vetor nomeado por ponto.
+            if not vectors:
+                continue
+
+            points.append(PointStruct(
+                id=chunk.id,                      # UUID5 determinístico: reingerir não duplica
+                vector=vectors,                   # {"sentence": [...], "w2v_avg": [...]}
+                payload={
+                    **chunk.metadata,
+                    "document_id": chunk.document_id,
+                    "content": chunk.content,
+                    "source": source,
+                },
+            ))
+        return points
+
     def ingest(self, max_documents: int | None = None, start_doc: int = 0) -> dict:
         if self.word2vec_service.kv is None and not os.path.exists(settings.W2V_MODEL_PATH):
             self.train_word2vec(max_documents=max_documents)
@@ -102,6 +141,16 @@ class IngestionService:
         started = time.time()
         documents_processed = points_saved = bytes_indexed = 0
         points: list[PointStruct] = []
+        pending: list[tuple[Chunk, str]] = []
+        embed_batch_size = settings.EMBED_BATCH_SIZE
+
+        def save_if_needed() -> None:
+            nonlocal points_saved
+            while len(points) >= self.BATCH_SIZE:
+                batch = points[:self.BATCH_SIZE]
+                del points[:self.BATCH_SIZE]
+                self.qdrant_repository.save(batch)
+                points_saved += len(batch)
 
         documents = self.dataset_loader_service.load(max_documents)
 
@@ -112,24 +161,14 @@ class IngestionService:
             bytes_indexed += len(document.content.encode("utf-8"))
             markdown_document = self.markdown_service.convert(document)
 
-            for chunk, vectors in self.spliter_service.read_markdown(
+            for chunk in self.spliter_service.create_chunks(
                     markdown_document, document.id, document.metadata):
+                pending.append((chunk, document.source))
 
-                points.append(PointStruct(
-                    id=chunk.id,                      # UUID5 determinístico: reingerir não duplica
-                    vector=vectors,                   # {"sentence": [...], "w2v_avg": [...]}
-                    payload={
-                        **chunk.metadata,
-                        "document_id": chunk.document_id,
-                        "content": chunk.content,
-                        "source": document.source,
-                    },
-                ))
-
-                if len(points) >= self.BATCH_SIZE:
-                    self.qdrant_repository.save(points)
-                    points_saved += len(points)
-                    points = []
+            if len(pending) >= embed_batch_size:
+                points.extend(self._embed_chunks(pending))
+                pending.clear()
+                save_if_needed()
 
             documents_processed += 1
 
@@ -143,6 +182,10 @@ class IngestionService:
                     "chunks_per_s": round((points_saved + len(points)) / max(elapsed, 1e-9), 2),
                     "elapsed_s": round(elapsed, 1),
                 }
+
+        if pending:
+            points.extend(self._embed_chunks(pending))
+            save_if_needed()
 
         if points:
             self.qdrant_repository.save(points)

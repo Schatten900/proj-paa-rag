@@ -53,7 +53,7 @@ def pipeline(tmp_path, monkeypatch):
     rows = [{"id": f"{name}-{copy}", "text": (text + " ") * 8, "url": f"http://exemplo/{name}"}
             for copy in range(3) for name, text in TOPICS.items()]
     monkeypatch.setattr(f"{LOADER_MODULE}.load_dataset",
-                        lambda name, split=None, streaming=None: iter(list(rows)))
+                        lambda name, split=None, streaming=None, **kwargs: iter(list(rows)))
 
     word2vec = Word2VecService()
     embedders = {settings.VEC_SENTENCE: HashEmbedder(32), settings.VEC_W2V: word2vec}
@@ -132,7 +132,7 @@ def test_rows_sharing_the_same_id_overwrite_each_other(pipeline, monkeypatch):
     service, repository, _ = pipeline
     rows = [{"id": "repetido", "text": (text + " ") * 8} for text in TOPICS.values()]
     monkeypatch.setattr(f"{LOADER_MODULE}.load_dataset",
-                        lambda name, split=None, streaming=None: iter(list(rows)))
+                        lambda name, split=None, streaming=None, **kwargs: iter(list(rows)))
     service.train_word2vec()
 
     result = service.ingest()

@@ -15,6 +15,7 @@ from .services.rag.job_service import JobRunner
 from .services.rag.rag_services import QueryEmbeddingError, RagService
 from .services.rag.word2vec_services import Word2VecService
 from .services.spliter.dataset_loader_service import DatasetLoaderService
+from .services.spliter.local_corpus_loader_service import LocalCorpusLoaderService
 from .services.spliter.markdown_services import MarkdownService
 from .services.spliter.spliter_services import SpliterService
 from .repositories.qdrant_repository import QdrantRepository
@@ -44,16 +45,25 @@ embedders = {
     settings.VEC_W2V: word2vec_service,
 }
 
-dataset_loader_service = DatasetLoaderService(
-    dataset_name=settings.HF_DATASET_NAME,
-    split=settings.HF_DATASET_SPLIT,
-    text_column=settings.HF_TEXT_COLUMN,
-    max_documents=settings.HF_MAX_DOCUMENTS,
-    max_bytes=settings.HF_MAX_BYTES,
-    taxonomy=settings.HF_DATASET_TAXONOMY,
-)
+if settings.LOCAL_CORPUS_PATH:
+    dataset_loader_service = LocalCorpusLoaderService(
+        path=settings.LOCAL_CORPUS_PATH,
+        source=settings.LOCAL_CORPUS_SOURCE,
+        taxonomy=settings.LOCAL_CORPUS_TAXONOMY,
+        max_documents=settings.HF_MAX_DOCUMENTS,
+        max_bytes=settings.HF_MAX_BYTES,
+    )
+else:
+    dataset_loader_service = DatasetLoaderService(
+        dataset_name=settings.HF_DATASET_NAME,
+        split=settings.HF_DATASET_SPLIT,
+        text_column=settings.HF_TEXT_COLUMN,
+        max_documents=settings.HF_MAX_DOCUMENTS,
+        max_bytes=settings.HF_MAX_BYTES,
+        taxonomy=settings.HF_DATASET_TAXONOMY,
+    )
 markdown_service = MarkdownService()
-spliter_service = SpliterService(embedders)
+spliter_service = SpliterService(embedders, batch_size=settings.EMBED_BATCH_SIZE)
 ingestion_service = IngestionService(
     dataset_loader_service,
     markdown_service,

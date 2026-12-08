@@ -22,6 +22,7 @@ htmlcov/
 backend/models/
 hf_cache/
 .cache/
+data/
 
 # ---- Entrega da disciplina (gerada) ----
 *.zip

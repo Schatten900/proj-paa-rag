@@ -23,15 +23,54 @@ class EmbeddingService:
         # Um vetor por texto, na mesma ordem da lista enviada
         return response.json()["embeddings"]
 
-    def embed_documents(self, chunks: list[str], batch_size: int = 32) -> list[list[float]]:
-        # Vetoriza chunks de documentos em lotes, com o prefixo de documento
+    def _post_with_retry(self, texts: list[str]) -> list[list[float]]:
+        """Chama o Ollama e, em caso de HTTP 400, divide o lote.
+
+        O Ollama pode rejeitar um lote grande (por memória ou limite interno)
+        mesmo quando cada texto individual é aceito. Dividir pela metade evita
+        perder toda a indexação; no limite, um único texto é truncado.
+        """
+        try:
+            return self._post(texts)
+        except requests.HTTPError as exc:
+            response = exc.response
+            status = response.status_code if response is not None else None
+            if status != 400:
+                raise
+
+            detail = response.text[:500] if response is not None else ""
+            if len(texts) > 1:
+                middle = len(texts) // 2
+                print(
+                    f"[embed] HTTP 400 com {len(texts)} textos; "
+                    f"dividindo em {middle}+{len(texts) - middle}. Detalhe: {detail}",
+                    flush=True,
+                )
+                return (
+                    self._post_with_retry(texts[:middle])
+                    + self._post_with_retry(texts[middle:])
+                )
+
+            truncated = texts[0][:4000]
+            print(
+                f"[embed] HTTP 400 em um texto de {len(texts[0])} chars; "
+                f"truncando para {len(truncated)}. Detalhe: {detail}",
+                flush=True,
+            )
+            return self._post([truncated])
+
+    def embed_documents(self, chunks: list[str], batch_size: int | None = None) -> list[list[float]]:
+        # Vetoriza chunks de documentos em lotes, com o prefixo de documento.
+        # 256 foi validado no Ollama nativo (Vulkan/RX 6650 XT) a ~32 chunks/s.
+        if batch_size is None:
+            batch_size = settings.EMBED_BATCH_SIZE
         vectors = []
         for i in range(0, len(chunks), batch_size):
             batch = [
                 settings.EMBED_DOC_PREFIX + chunk
                 for chunk in chunks[i:i + batch_size]
             ]
-            vectors.extend(self._post(batch))
+            vectors.extend(self._post_with_retry(batch))
         return vectors
 
     def embed_query(self, text: str) -> list[float]:

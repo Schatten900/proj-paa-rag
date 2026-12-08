@@ -199,3 +199,13 @@ def test_read_markdown_sends_chunks_in_batches_of_32():
     assert len(results) > 32
     assert max(len(batch) for batch in sentence.received) <= 32
     assert sum(len(batch) for batch in sentence.received) == len(results)
+
+
+def test_long_list_is_split_instead_of_emitted_as_one_oversized_chunk():
+    service = SpliterService(None, chunk_size=90, chunk_overlap=0)
+    markdown = "\n".join(f"- item {i} com algum texto" for i in range(20))
+
+    chunks = list(service.create_chunks(markdown, "doc-1", {}))
+
+    assert len(chunks) > 1
+    assert all(len(chunk.content) <= 90 for chunk in chunks)

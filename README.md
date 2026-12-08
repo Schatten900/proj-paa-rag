@@ -121,49 +121,74 @@ A interface acessa o backend pela rede interna do Compose (`http://backend:5000`
 
 O backend aguarda os healthchecks do Ollama e do Qdrant. O container do Ollama baixa `qwen2.5:3b` e `nomic-embed-text` quando eles ainda não existem. Os modelos e os dados do Qdrant ficam nos volumes `bot_ollama_data` e `bot_qdrant_data`.
 
-### Execução local rápida (demonstração)
+### Execução local com o corpus Carolina/jud e Ollama nativo (GPU)
 
-Para demonstrar a API em uma máquina modesta, use o override local. Ele limita a ingestão a 20 documentos ou 1 MiB, usa `qwen2.5:0.5b`, cria a coleção independente `knowledge_base_local` e reduz o custo de construção do índice HNSW. O `W2V_MIN_COUNT=1` evita descartar palavras raras nesse corpus pequeno; o modelo Word2Vec local é salvo em arquivo separado.
+Este é o fluxo usado para treinar o `jud` do Corpus Carolina. O Ollama roda
+nativo no Windows (Vulkan/GPU) e o backend consome um corpus já extraído em
+`data/carolina_jud/documents.jsonl`, sem o script `datasets` do Carolina.
 
-Esta configuração é um alvo para rodar uma demonstração em menos de uma hora, não uma garantia: na primeira execução, Docker, Hugging Face e Ollama ainda precisam baixar dependências/modelos, e a rede pode ultrapassar esse prazo. Nas execuções seguintes, os volumes preservam os modelos baixados. A amostra pequena e o modelo reduzido **não servem para comprovar o requisito de 10 GB nem para a comparação final**.
-
-Na raiz do repositório, inicie os serviços:
+#### 1. Baixar e extrair o corpus (host)
 
 ```
-docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+hf download carolina-c4ai/corpus-carolina --repo-type dataset \
+  --include "corpus/judicial_branch/*" --local-dir data/corpus-carolina
+python scripts/carolina_jud_corpus.py
+```
+
+O `jud` completo tem 38.187 documentos e **734.647.185 bytes de texto
+(0,684 GiB)**; o card do Carolina informa ~1 GB para a taxonomia, mas esse valor
+inclui o XML bruto. Use `bytes_loaded`/`bytes_indexed` no relatório.
+
+#### 2. Treinar o Word2Vec (host)
+
+```
+python -m venv .venv
+.venv\Scripts\pip install gensim==4.4.0
+.venv\Scripts\python scripts/train_carolina_w2v.py
+```
+
+O treino salva `data/carolina_jud/w2v_jud.kv` e o arquivo
+`w2v_jud.kv.vectors.npy` ao final de cada época. No i5-11400F, as 5 épocas
+levaram ~575 s, com vocabulário de 97.231 palavras e 300 dimensões.
+
+#### 3. Subir backend + Qdrant
+
+```
+docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build qdrant backend
 docker compose -f docker-compose.yml -f docker-compose.local.yml ps
 curl -s http://localhost:5000/dataset/inspect | python -m json.tool
 ```
 
-Inicie o treinamento Word2Vec e aguarde o job concluir antes de indexar:
+O override local monta `./data` em `/app/data`, usa `LOCAL_CORPUS_PATH`,
+`W2V_MODEL_PATH` e aponta `OLLAMA_URL` para o Ollama nativo do host
+(`http://host.docker.internal:11434`).
 
-```
-curl -i -X POST http://localhost:5000/ingest/w2v
-curl -s http://localhost:5000/ingest/status | python -m json.tool
-```
+#### 4. Indexar e testar o chat
 
-Quando o status indicar `"done"`, faça a indexação e aguarde novamente:
+Como o Word2Vec já foi treinado no host, não é necessário chamar
+`POST /ingest/w2v`. Inicie a indexação e acompanhe o status:
 
 ```
 curl -i -X POST http://localhost:5000/ingest/index
 curl -s http://localhost:5000/ingest/status | python -m json.tool
 ```
 
-Por fim, teste uma pergunta e confira se a resposta inclui `sources`:
+Quando o status indicar `"done"`, teste uma pergunta e confira `sources`:
 
 ```
 curl -X POST http://localhost:5000/chat \
 	-H 'Content-Type: application/json' \
-	-d '{"message":"Qual é o assunto dos trechos recuperados?","using":"sentence"}'
+	-d '{"message":"O que é um agravo interno?","using":"sentence"}'
 ```
 
-O endpoint de status é assíncrono: consulte-o novamente até `status` ser `"done"`. Se indicar `"error"`, use o campo `error` para diagnosticar; não inicie indexação enquanto o treino estiver rodando. Para encerrar sem apagar os dados persistidos:
+Para encerrar sem apagar os dados persistidos:
 
 ```
 docker compose -f docker-compose.yml -f docker-compose.local.yml down
 ```
 
-Não acrescente `-v` ao `down`, pois isso apagaria os volumes. Para a configuração ampla de avaliação, use o perfil descrito em “Preparar o corpus”; não combine os dois overrides na mesma execução.
+Não acrescente `-v` ao `down`, pois isso apagaria os volumes. Para a
+configuração ampla de avaliação, use o perfil descrito em “Preparar o corpus”.
 
 Para encerrar os containers, sem apagar os volumes:
 
@@ -225,6 +250,10 @@ O campo `message` é obrigatório. Para uma busca Word2Vec, o modelo precisa ter
 ### Comparar os métodos de busca
 
 #### Preparar o corpus
+
+> **Fluxo legado via Hugging Face.** Para o Carolina/jud, use a seção
+> “Execução local com o corpus Carolina/jud e Ollama nativo (GPU)” acima. O
+> caminho abaixo é mantido para a configuração de avaliação ampla de 10 GB.
 
 O Compose padrão limita a ingestão a 5 documentos e 5 MiB. Para uma execução de avaliação alinhada ao requisito de 10 GB, use o override opcional, que remove o limite de documentos, configura um teto de 10 GB decimais e separa o índice em `knowledge_base_eval`. Isso não inicia o download ou a ingestão por si só:
 
@@ -304,12 +333,17 @@ As variáveis abaixo são definidas no `docker-compose.yml`; os valores padrão 
 | `RAGAS_EVALUATOR_MODEL` | valor de `OLLAMA_LLM_MODEL` | Modelo local usado pelo RAGAS como avaliador |
 | `QDRANT_URL` | `http://qdrant:6333` | Endereço do Qdrant na rede do Compose |
 | `QDRANT_COLLECTION` | `knowledge_base` | Nome da coleção vetorial |
+| `LOCAL_CORPUS_PATH` | vazio | JSONL local do corpus; quando definido, tem precedência sobre o Hugging Face |
+| `LOCAL_CORPUS_SOURCE` | `<dataset>:<taxonomia>` | Rótulo de origem gravado no payload |
+| `EMBED_BATCH_SIZE` | `256` | Chunks por requisição de embedding (validado na GPU) |
+| `W2V_MODEL_PATH` | `/app/models/w2v_local.kv` | `KeyedVectors`; no Compose local aponta para `data/carolina_jud/w2v_jud.kv` |
 
-As dependências Python estão em `backend/src/requirements.txt`; RAGAS está fixado em `0.4.4`.
+As dependências Python estão em `backend/src/requirements.txt`; RAGAS está fixado em `0.4.4`. O Compose local usa a coleção `knowledge_base_jud` para não misturar com índices anteriores.
 
 ## Estado da implementação
 
-- **Busca e ingestão:** os serviços de dataset, conversão/chunking, embeddings nomeados, persistência Qdrant e escolha de busca estão conectados.
+- **Busca e ingestão:** os serviços de dataset, conversão/chunking, embeddings nomeados, persistência Qdrant e escolha de busca estão conectados. Há dois modos de corpus: Hugging Face e JSONL local (`LOCAL_CORPUS_PATH`).
 - **Avaliação:** há benchmark de recuperação para os quatro modos e avaliador RAGAS configurável, com relatórios JSON.
-- **Pendências do grupo:** processar e comprovar o tamanho exigido do corpus; revisar as perguntas candidatas e preencher IDs e referências reais; executar e guardar os relatórios em ambiente/hardware registrados.
-- **Frontend:** ainda não implementado; a interação disponível está planejada pela API HTTP.
+- **Carolina/jud:** corpus extraído (38.187 documentos, 0,684 GiB de texto), Word2Vec treinado (97.231 palavras) e indexação no Qdrant em andamento na coleção `knowledge_base_jud`.
+- **Pendências do grupo:** decidir se o requisito é 1 GB de texto (o `jud` rende 0,684 GiB) ou o 1 GB do card; revisar as perguntas candidatas para o domínio jurídico; executar e guardar benchmark/RAGAS em hardware registrado.
+- **Frontend:** implementado em Gradio (`frontend/app.py`), com chat, seleção de vetor/busca e botão de ingestão.

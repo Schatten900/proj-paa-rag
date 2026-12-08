@@ -8,16 +8,25 @@ from .markdown_parser_service import MarkdownParserService
 
 class SpliterService:
 
-    def __init__(self, embedders: dict | None, chunk_size: int = 1000, chunk_overlap: int = 100):
+    def __init__(
+        self,
+        embedders: dict | None,
+        chunk_size: int = 1000,
+        chunk_overlap: int = 100,
+        batch_size: int = 32,
+    ):
         if chunk_size <= 0:
             raise ValueError("chunk_size deve ser maior que zero.")
         if chunk_overlap < 0:
             raise ValueError("chunk_overlap não pode ser negativo.")
+        if batch_size <= 0:
+            raise ValueError("batch_size deve ser maior que zero.")
 
         # {"sentence": EmbeddingService, "w2v_avg": Word2VecService}
         self.embedders = embedders or {}
         self.CHUNK_SIZE = chunk_size
         self.CHUNK_OVERLAP = chunk_overlap
+        self.BATCH_SIZE = batch_size
         self.parser = MarkdownParserService()
 
 
@@ -232,14 +241,6 @@ class SpliterService:
                     yield build_chunk(part)
                 continue
 
-            if element_type in {"list", "blockquote"}:
-                if buffer and body_size([*buffer, content]) > self.CHUNK_SIZE:
-                    yield build_chunk("\n\n".join(buffer))
-                    buffer = []
-                if len(self._render_content(content, sections)) > self.CHUNK_SIZE:
-                    yield build_chunk(content)
-                    continue
-
             prefix_size = len(self._section_prefix(sections)) + (2 if sections else 0)
             max_text_size = max(1, self.CHUNK_SIZE - prefix_size)
             parts = self._split_paragraph(content, max_text_size)
@@ -281,9 +282,8 @@ class SpliterService:
         if not chunks:
             return
 
-        batch_size = 32
-        for start in range(0, len(chunks), batch_size):
-            batch = chunks[start:start + batch_size]
+        for start in range(0, len(chunks), self.BATCH_SIZE):
+            batch = chunks[start:start + self.BATCH_SIZE]
             texts = [chunk.content for chunk in batch]
 
             per_model = {

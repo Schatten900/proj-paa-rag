@@ -25,27 +25,33 @@ services:
       - "host.docker.internal:host-gateway"
     environment:
       HF_DATASET_NAME: ${HF_DATASET_NAME:-carolina-c4ai/corpus-carolina}
-      HF_DATASET_SPLIT: ${HF_DATASET_SPLIT:-train}
+      HF_DATASET_SPLIT: ${HF_DATASET_SPLIT:-corpus}
       HF_DATASET_TAXONOMY: ${HF_DATASET_TAXONOMY:-jud}
       HF_TEXT_COLUMN: ${HF_TEXT_COLUMN:-text}
       HF_MAX_DOCUMENTS: ${HF_MAX_DOCUMENTS:-0}
       HF_MAX_BYTES: ${HF_MAX_BYTES:-0}
+      LOCAL_CORPUS_PATH: ${LOCAL_CORPUS_PATH:-/app/data/carolina_jud/documents.jsonl}
+      LOCAL_CORPUS_SOURCE: ${LOCAL_CORPUS_SOURCE:-carolina-c4ai/corpus-carolina:jud}
+      LOCAL_CORPUS_TAXONOMY: ${LOCAL_CORPUS_TAXONOMY:-jud}
       OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
-      OLLAMA_LLM_MODEL: ${OLLAMA_LLM_MODEL:-qwen2.5:0.5b}
-      RAGAS_EVALUATOR_MODEL: ${RAGAS_EVALUATOR_MODEL:-qwen2.5:0.5b}
+      OLLAMA_LLM_MODEL: ${OLLAMA_LLM_MODEL:-qwen2.5:3b}
+      RAGAS_EVALUATOR_MODEL: ${RAGAS_EVALUATOR_MODEL:-qwen2.5:3b}
       OLLAMA_EMBEDDING_MODEL: ${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}
       QDRANT_URL: http://qdrant:6333
       QDRANT_COLLECTION: ${QDRANT_COLLECTION:-knowledge_base}
       OLLAMA_NUM_PREDICT: ${OLLAMA_NUM_PREDICT:-500}
-      W2V_MODEL_PATH: ${W2V_MODEL_PATH:-/app/models/w2v_local.kv}
+      W2V_MODEL_PATH: ${W2V_MODEL_PATH:-/app/data/carolina_jud/w2v_jud.kv}
+      W2V_CORPUS_PATH: ${W2V_CORPUS_PATH:-/app/data/carolina_jud/w2v_corpus.txt}
       W2V_WORKERS: ${W2V_WORKERS:-2}
       EMBED_DOC_PREFIX: "search_document: "
       EMBED_QUERY_PREFIX: "search_query: "
+      EMBED_BATCH_SIZE: ${EMBED_BATCH_SIZE:-256}
       HNSW_M: ${HNSW_M:-16}
       HNSW_EF_CONSTRUCT: ${HNSW_EF_CONSTRUCT:-100}
-      UPSERT_BATCH_SIZE: ${UPSERT_BATCH_SIZE:-64}
+      UPSERT_BATCH_SIZE: ${UPSERT_BATCH_SIZE:-256}
     volumes:
       - w2v_models:/app/models
+      - ./data:/app/data
     depends_on:
       qdrant:
         condition: service_healthy

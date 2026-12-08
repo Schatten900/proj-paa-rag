@@ -51,17 +51,27 @@ class Settings:
 
     EMBED_DOC_PREFIX = os.getenv("EMBED_DOC_PREFIX", "search_document: ")
     EMBED_QUERY_PREFIX = os.getenv("EMBED_QUERY_PREFIX", "search_query: ")
+    EMBED_BATCH_SIZE = int(os.getenv("EMBED_BATCH_SIZE", "256"))
 
     HNSW_M = int(os.getenv("HNSW_M", "16"))
     HNSW_EF_CONSTRUCT = int(os.getenv("HNSW_EF_CONSTRUCT", "100"))
 
     # ===== dataset e ingestão =====
     HF_DATASET_NAME = os.getenv("HF_DATASET_NAME", "carolina-c4ai/corpus-carolina")
-    HF_DATASET_SPLIT = os.getenv("HF_DATASET_SPLIT", "train")
+    HF_DATASET_SPLIT = os.getenv("HF_DATASET_SPLIT", "corpus")
     HF_DATASET_TAXONOMY = os.getenv("HF_DATASET_TAXONOMY", "jud")   # jud, leg, pub, soc, uni, wik, dat ou "all"
     HF_TEXT_COLUMN = os.getenv("HF_TEXT_COLUMN", "text")
     HF_MAX_DOCUMENTS = _int_or_none("HF_MAX_DOCUMENTS", "5")       # 0 = sem limite
     HF_MAX_BYTES = int(os.getenv("HF_MAX_BYTES", "0"))            # 0 = sem limite (usa o do loader)
+
+    # Corpus local já extraído (ver scripts/carolina_jud_corpus.py). Quando
+    # definido, ele tem precedência sobre o carregamento via Hugging Face.
+    LOCAL_CORPUS_PATH = os.getenv("LOCAL_CORPUS_PATH", "")
+    LOCAL_CORPUS_SOURCE = os.getenv(
+        "LOCAL_CORPUS_SOURCE", f"{HF_DATASET_NAME}:{HF_DATASET_TAXONOMY}"
+    )
+    LOCAL_CORPUS_TAXONOMY = os.getenv("LOCAL_CORPUS_TAXONOMY", HF_DATASET_TAXONOMY)
+
     UPSERT_BATCH_SIZE = int(os.getenv("UPSERT_BATCH_SIZE", "64"))
 
 
