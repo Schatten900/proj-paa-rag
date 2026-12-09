@@ -37,6 +37,21 @@ def test_load_reads_documents_and_extracts_title(tmp_path):
     }
 
 
+def test_title_ignores_the_title_stmt_container(tmp_path):
+    loader = make_loader(tmp_path, [{
+        "id": "x",
+        "meta": (
+            "<ns0:titleStmt><ns0:title>JUD000012823j</ns0:title>"
+            "<ns0:respStmt/></ns0:titleStmt>"
+        ),
+        "text": "texto",
+    }])
+
+    (document,) = list(loader.load())
+
+    assert document.metadata["title"] == "JUD000012823j"
+
+
 def test_load_skips_empty_and_non_string_text(tmp_path):
     loader = make_loader(tmp_path, [
         {"text": "   "},

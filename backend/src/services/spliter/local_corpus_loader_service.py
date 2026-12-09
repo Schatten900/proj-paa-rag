@@ -6,7 +6,7 @@ from typing import Iterator
 from ...model.Document import Document
 
 _TITLE = re.compile(
-    r"<(?:[\w.-]+:)?title[^>]*>(.*?)</(?:[\w.-]+:)?title>",
+    r"<(?:[\w.-]+:)?title\b[^>]*>(.*?)</(?:[\w.-]+:)?title\b>",
     re.IGNORECASE | re.DOTALL,
 )
 

@@ -344,6 +344,6 @@ As dependências Python estão em `backend/src/requirements.txt`; RAGAS está fi
 
 - **Busca e ingestão:** os serviços de dataset, conversão/chunking, embeddings nomeados, persistência Qdrant e escolha de busca estão conectados. Há dois modos de corpus: Hugging Face e JSONL local (`LOCAL_CORPUS_PATH`).
 - **Avaliação:** há benchmark de recuperação para os quatro modos e avaliador RAGAS configurável, com relatórios JSON.
-- **Carolina/jud:** corpus extraído (38.187 documentos, 0,684 GiB de texto), Word2Vec treinado (97.231 palavras) e indexação no Qdrant em andamento na coleção `knowledge_base_jud`.
+- **Carolina/jud:** corpus extraído (38.187 documentos, 0,684 GiB de texto), Word2Vec treinado (97.231 palavras) e índice concluído com **855.881 pontos** na coleção `knowledge_base_jud`; chat validado com as buscas `sentence` e `w2v_avg`.
 - **Pendências do grupo:** decidir se o requisito é 1 GB de texto (o `jud` rende 0,684 GiB) ou o 1 GB do card; revisar as perguntas candidatas para o domínio jurídico; executar e guardar benchmark/RAGAS em hardware registrado.
 - **Frontend:** implementado em Gradio (`frontend/app.py`), com chat, seleção de vetor/busca e botão de ingestão.
