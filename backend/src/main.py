@@ -29,7 +29,8 @@ app = Flask(__name__)
 #============
 
 qdrant_client = QdrantClient(
-    url=settings.QDRANT_URL
+    url=settings.QDRANT_URL,
+    timeout=settings.QDRANT_TIMEOUT,
 )
 
 qdrant_repository = QdrantRepository(qdrant_client)

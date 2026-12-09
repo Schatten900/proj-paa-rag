@@ -24,8 +24,9 @@ services:
       W2V_MODEL_PATH: /app/data/carolina_jud/w2v_jud.kv
       W2V_CORPUS_PATH: /app/data/carolina_jud/w2v_corpus.txt
       EMBED_BATCH_SIZE: "256"
+      QDRANT_TIMEOUT: "120"
       HNSW_M: "16"
       HNSW_EF_CONSTRUCT: "100"
-      UPSERT_BATCH_SIZE: "256"
+      UPSERT_BATCH_SIZE: "128"
 
   # Ollama roda nativo no host (GPU/CPU). Este override não sobe o container ollama.

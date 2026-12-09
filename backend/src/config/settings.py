@@ -18,6 +18,8 @@ class Settings:
         "knowledge_base"
     )
 
+    QDRANT_TIMEOUT = float(os.getenv("QDRANT_TIMEOUT", "120"))
+
     OLLAMA_URL = os.getenv(
         "OLLAMA_URL",
         "http://ollama:11434"

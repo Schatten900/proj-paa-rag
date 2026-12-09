@@ -64,7 +64,7 @@ def test_search_defaults_to_approximate_hnsw_and_forwards_hnsw_ef():
     assert kwargs["with_payload"] is False
 
 
-def test_save_upserts_points_and_waits_for_completion():
+def test_save_upserts_points_without_waiting_by_default():
     repository, client = make_repository()
     points = [SimpleNamespace(id="p1")]
 
@@ -73,8 +73,29 @@ def test_save_upserts_points_and_waits_for_completion():
     client.upsert.assert_called_once_with(
         collection_name=repository.collection_name,
         points=points,
-        wait=True,
+        wait=False,
     )
+
+
+def test_save_retries_after_a_qdrant_timeout(monkeypatch):
+    from qdrant_client.http.exceptions import ResponseHandlingException
+
+    repository, client = make_repository()
+    calls = {"count": 0}
+
+    def upsert(**kwargs):
+        calls["count"] += 1
+        if calls["count"] < 3:
+            raise ResponseHandlingException("timed out")
+
+    client.upsert.side_effect = upsert
+    monkeypatch.setattr(
+        "src.repositories.qdrant_repository.time.sleep", lambda _seconds: None
+    )
+
+    repository.save([SimpleNamespace(id="p1")])
+
+    assert calls["count"] == 3
 
 
 def test_is_empty_when_collection_does_not_exist():

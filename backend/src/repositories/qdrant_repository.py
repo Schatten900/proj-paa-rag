@@ -1,6 +1,7 @@
 import time
 
 from qdrant_client import models
+from qdrant_client.http.exceptions import ResponseHandlingException
 from qdrant_client.models import PointStruct, ScoredPoint
 
 from ..config.settings import settings
@@ -72,13 +73,26 @@ class QdrantRepository:
         )
         return response.points
 
-    # Realiza o salvamento dos pontos no banco (um lote por chamada)
-    def save(self, points: list[PointStruct]):
-        self.client.upsert(
-            collection_name=self.collection_name,
-            points=points,
-            wait=True,
-        )
+    # Realiza o salvamento dos pontos no banco (um lote por chamada).
+    # Em ingestão massiva, wait=False evita que o cliente fique preso enquanto
+    # o Qdrant indexa; o status final é conferido por wait_until_indexed().
+    def save(self, points: list[PointStruct], wait: bool = False, retries: int = 3):
+        retries = max(1, retries)
+        last_exc = None
+        for attempt in range(retries):
+            try:
+                self.client.upsert(
+                    collection_name=self.collection_name,
+                    points=points,
+                    wait=wait,
+                )
+                return
+            except (ResponseHandlingException, TimeoutError) as exc:
+                last_exc = exc
+                if attempt == retries - 1:
+                    break
+                time.sleep(2 ** attempt)
+        raise last_exc
 
     # Espera o Qdrant terminar de indexar (status GREEN)
     def wait_until_indexed(self, timeout: int = 7200, poll: int = 2):
